@@ -79,3 +79,7 @@ Use [the devnet release runbook](docs/devnet-release.md) to compile, deploy with
 ## Free service workspace
 
 Run `npm run start:storefront` (Node 22), then open the local port 8080. Five free APIs work without a wallet. Discover tools, run them, view request examples, and prepare a downloadable WASM release draft. Optional `PAID_RUNTIME_URL` connects read-only configured service discovery. See [storefront guide](docs/storefront.md). The public storefront is not yet deployed and does not submit payments.
+
+## Persistent wallet SDK
+
+See [wallet platform](docs/wallet-platform.md) for the owner-side encrypted wallet provisioning, backup/restore, balance, history and native SOL transfer CLI. Wallet keys live outside runtime lifecycles. Mainnet-compatible source is PARTIAL and not certified for customer funds; banking and trading integrations are not live.

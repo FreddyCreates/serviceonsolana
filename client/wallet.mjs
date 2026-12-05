@@ -13,6 +13,8 @@ const passphrase=()=>{if(process.stdin.isTTY)throw Error('Pipe passphrase via a 
 async function main(){
  if(action==='restore'){const pass=passphrase();try{out(vault.restore(network,pass));}finally{pass.fill(0);}return;}
  validateIdentity(network,id);
+ if(action==='attach'){const pass=passphrase();try{out(vault.attach(network,id,args[0],pass));}finally{pass.fill(0);}return;}
+ if(action==='provision'&&process.env.SERVICES_CREATE_WALLET!==network+':'+id)throw Error('Explicit first-time creation required; returning users must attach pinned address');
  if(action==='provision'||action==='backup'){const pass=passphrase();try{out(action==='provision'?vault.provision(network,id,pass):vault.backup(network,id,pass,args[0]));}finally{pass.fill(0);}return;}
  const r=vault.get(network,id),owner=new web3.PublicKey(r.address);
  if(action==='address'){out(publicIdentity(r));return;}

@@ -48,6 +48,9 @@ export class WalletVault{
  constructor(root){this.root=privateDir(root);}
  path(network,id){validateIdentity(network,id);return join(this.root,network+'--'+id+'.json');}
  get(network,id){const r=readPrivate(this.path(network,id));if(r.network!==network||r.id!==id||r.schema!==schema)throw Error('Stored identity mismatch');return r;}
+ attach(network,id,expectedAddress,pass){
+  const r=this.get(network,id);if(r.address!==expectedAddress)throw Error('Pinned wallet address mismatch');unlock(r,pass).fill(0);return publicIdentity(r);
+ }
  provision(network,id,pass){
   const path=this.path(network,id);
   try{const existing=this.get(network,id);unlock(existing,pass).fill(0);return publicIdentity(existing);}catch(e){if(e.code!=='ENOENT')throw e;}

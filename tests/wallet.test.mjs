@@ -10,6 +10,9 @@ test('stable provision, independent backup, restore and tamper rejection',()=>{
  try{const root=join(dir,'vault'),backupDir=join(dir,'backup'),recovery=join(dir,'recovery');mkdirSync(backupDir,{mode:0o700});
  const v=new WalletVault(root),a=v.provision('devnet','agent-a',pass);
  assert.deepEqual(new WalletVault(root).provision('devnet','agent-a',pass),a);
+ assert.deepEqual(v.attach('devnet','agent-a',a.address,pass),a);
+ assert.throws(()=>v.attach('devnet','agent-a','11111111111111111111111111111111',pass),/mismatch/);
+ assert.throws(()=>new WalletVault(join(dir,'empty')).attach('devnet','agent-a',a.address,pass),/ENOENT/);
  assert.notEqual(v.provision('mainnet-beta','agent-a',pass).address,a.address);
  const backup=join(backupDir,'wallet.json');v.backup('devnet','agent-a',pass,backup);
  const restored=new WalletVault(recovery);assert.deepEqual(restored.restore(backup,pass),a);

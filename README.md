@@ -67,3 +67,7 @@ GET /manifest exposes the release details. POST the JSON from the successful pay
 | Multi-service ecosystem | PARTIAL | Separate accounts per creator and module digest. The host currently serves the cartons ABI. Discovery, arbitrary module sandboxing, resilient artifact storage and multi-service composition are future work. |
 
 Official event: https://hackathons.solana.com/hackathons/perps-and-prediction-markets
+
+## Portable release host (v1)
+
+The existing carton endpoint remains supported. The portable host adds multiple reviewed WASM releases, independent receipt-bound invocation and a generic signing CLI. See [protocol and runbook](docs/portable-runtime.md). Source implementation is PARTIAL pending test and devnet certification; local configuration is not a verified decentralized registry.

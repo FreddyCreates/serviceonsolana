@@ -71,3 +71,7 @@ Official event: https://hackathons.solana.com/hackathons/perps-and-prediction-ma
 ## Portable release host (v1)
 
 The existing carton endpoint remains supported. The portable host adds multiple reviewed WASM releases, independent receipt-bound invocation and a generic signing CLI. See [protocol and runbook](docs/portable-runtime.md). Source implementation is PARTIAL pending test and devnet certification; local configuration is not a verified decentralized registry.
+
+## Devnet deployment and certification
+
+Use [the devnet release runbook](docs/devnet-release.md) to compile, deploy with a persistent program keypair and execute an end-to-end test with distinct signers. The new runner refuses non-devnet genesis hashes and records finalized signatures and slots. No actual deployment is claimed until the commands succeed.

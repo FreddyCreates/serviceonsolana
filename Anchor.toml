@@ -1,0 +1,9 @@
+[programs.localnet]
+service_stake = "5VyTFCQei51Tbuxd6x5wYbC1writ7pxDzMgbd6K1nARJ"
+[programs.devnet]
+service_stake = "5VyTFCQei51Tbuxd6x5wYbC1writ7pxDzMgbd6K1nARJ"
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+[scripts]
+test = "node tests/validator.mjs"

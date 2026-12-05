@@ -83,3 +83,7 @@ Run `npm run start:storefront` (Node 22), then open the local port 8080. Five fr
 ## Persistent wallet SDK
 
 See [wallet platform](docs/wallet-platform.md) for the owner-side encrypted wallet provisioning, backup/restore, balance, history and native SOL transfer CLI. Wallet keys live outside runtime lifecycles. Mainnet-compatible source is PARTIAL and not certified for customer funds; banking and trading integrations are not live.
+
+## Call for Wallets gateway
+
+See [funding and trading gateway](docs/call-for-wallets.md) for Transak sessions, Jupiter market reads and the owner-authorized pm-AMM devnet swap runner. These are source implementations pending provider/network certification. No real-fund or sponsor traction claims.

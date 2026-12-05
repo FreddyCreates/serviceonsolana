@@ -75,3 +75,7 @@ The existing carton endpoint remains supported. The portable host adds multiple 
 ## Devnet deployment and certification
 
 Use [the devnet release runbook](docs/devnet-release.md) to compile, deploy with a persistent program keypair and execute an end-to-end test with distinct signers. The new runner refuses non-devnet genesis hashes and records finalized signatures and slots. No actual deployment is claimed until the commands succeed.
+
+## Free service workspace
+
+Run `npm run start:storefront` (Node 22), then open the local port 8080. Five free APIs work without a wallet. Discover tools, run them, view request examples, and prepare a downloadable WASM release draft. Optional `PAID_RUNTIME_URL` connects read-only configured service discovery. See [storefront guide](docs/storefront.md). The public storefront is not yet deployed and does not submit payments.

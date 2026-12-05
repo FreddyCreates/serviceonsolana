@@ -1,1 +1,16 @@
-{"name":"service-stake","private":true,"version":"0.1.0","type":"module","engines":{"node":">=22"},"scripts":{"test":"node --test tests/*.test.mjs","start":"node runtime/server.mjs","build:wasm":"node runtime/build.mjs"}}
+{
+  "name": "service-stake",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "start": "node runtime/server.mjs",
+    "build:wasm": "node runtime/build.mjs",
+    "start:portable": "node runtime/portable-server.mjs",
+    "start:storefront": "node storefront/server.mjs"
+  }
+}

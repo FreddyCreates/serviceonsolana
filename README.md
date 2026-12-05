@@ -67,3 +67,23 @@ GET /manifest exposes the release details. POST the JSON from the successful pay
 | Multi-service ecosystem | PARTIAL | Separate accounts per creator and module digest. The host currently serves the cartons ABI. Discovery, arbitrary module sandboxing, resilient artifact storage and multi-service composition are future work. |
 
 Official event: https://hackathons.solana.com/hackathons/perps-and-prediction-markets
+
+## Portable release host (v1)
+
+The existing carton endpoint remains supported. The portable host adds multiple reviewed WASM releases, independent receipt-bound invocation and a generic signing CLI. See [protocol and runbook](docs/portable-runtime.md). Source implementation is PARTIAL pending test and devnet certification; local configuration is not a verified decentralized registry.
+
+## Devnet deployment and certification
+
+Use [the devnet release runbook](docs/devnet-release.md) to compile, deploy with a persistent program keypair and execute an end-to-end test with distinct signers. The new runner refuses non-devnet genesis hashes and records finalized signatures and slots. No actual deployment is claimed until the commands succeed.
+
+## Free service workspace
+
+Run `npm run start:storefront` (Node 22), then open the local port 8080. Five free APIs work without a wallet. Discover tools, run them, view request examples, and prepare a downloadable WASM release draft. Optional `PAID_RUNTIME_URL` connects read-only configured service discovery. See [storefront guide](docs/storefront.md). The public storefront is not yet deployed and does not submit payments.
+
+## Persistent wallet SDK
+
+See [wallet platform](docs/wallet-platform.md) for the owner-side encrypted wallet provisioning, backup/restore, balance, history and native SOL transfer CLI. Wallet keys live outside runtime lifecycles. Mainnet-compatible source is PARTIAL and not certified for customer funds; banking and trading integrations are not live.
+
+## Call for Wallets gateway
+
+See [funding and trading gateway](docs/call-for-wallets.md) for Transak sessions, Jupiter market reads and the owner-authorized pm-AMM devnet swap runner. These are source implementations pending provider/network certification. No real-fund or sponsor traction claims.

@@ -1,3 +1,4 @@
+import {evaluatePath,poolPreview,planPerpPath} from './path-market.mjs';
 import {openSocial} from './social.mjs';
 import {perpBook,predictions,reviewCopy} from './markets.mjs';
 export function tradingRoutes({root,domain,request=fetch}={}){
@@ -15,9 +16,12 @@ export function tradingRoutes({root,domain,request=fetch}={}){
    if(req.method==='GET'&&url.pathname==='/api/trading/feed'){if(!social)return send(503,{error:'Social store not configured'});return send(200,{ideas:social.feed(url.searchParams.get('author')||undefined)});}
    if(req.method==='GET'&&url.pathname==='/api/trading/perps'){const s=url.searchParams.get('symbol');try{return send(200,await cached('perp:'+s,()=>perpBook(s,{request})));}catch{return send(503,{error:'No fresh venue book'});}}
    if(req.method==='GET'&&url.pathname==='/api/trading/predictions'){try{return send(200,await cached('predictions',()=>predictions({apiKey:process.env.JUPITER_API_KEY,request})));}catch{return send(503,{error:'Prediction data unavailable'});}}
-   if(req.method==='POST'&&['/api/trading/ideas','/api/trading/review'].includes(url.pathname)){
+   if(req.method==='POST'&&['/api/trading/ideas','/api/trading/review','/api/trading/path','/api/trading/path-pool','/api/trading/perp-path'].includes(url.pathname)){
     let size=0;const chunks=[];for await(const c of req){size+=c.length;if(size>8192){res.setHeader('connection','close');return send(413,{error:'Request too large'});}chunks.push(c);}
     const body=JSON.parse(Buffer.concat(chunks));
+    if(url.pathname.endsWith('/path'))return send(200,evaluatePath(body));
+    if(url.pathname.endsWith('/path-pool'))return send(200,poolPreview(body));
+    if(url.pathname.endsWith('/perp-path'))return send(200,planPerpPath(body));
     if(url.pathname.endsWith('/review'))return send(200,reviewCopy(body));
     if(!social)return send(503,{error:'Social store not configured'});
     return send(201,social.publish(body.idea,body.signature));

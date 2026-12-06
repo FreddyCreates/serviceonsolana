@@ -91,3 +91,7 @@ See [funding and trading gateway](docs/call-for-wallets.md) for Transak sessions
 ## Social trading desk
 
 Open `/trade` on the storefront. Read venue books and prediction events, sign public ideas with Phantom, follow traders locally and review independent exposure limits. See [social trading guide](docs/social-trading.md). No browser orders or verified performance leaderboard yet.
+
+## Path markets
+
+Open `/paths` for the nine-outcome trajectory and three-outcome sampled barrier scenario workbench. Anchor source adds finite-expiry collateral pools and deterministic settlement; see [path markets](docs/path-markets.md). Devnet deployment and validator tests are unverified; perp path plans do not execute orders.

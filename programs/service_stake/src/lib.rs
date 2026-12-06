@@ -7,6 +7,61 @@ declare_id!("5VyTFCQei51Tbuxd6x5wYbC1writ7pxDzMgbd6K1nARJ");
 #[program]
 pub mod service_stake {
     use super::*;
+
+    // Finite-expiry, fully collateralized path pools. This is not a perpetual futures contract.
+    pub fn create_path(ctx:Context<CreatePath>, market_id:[u8;32], spec_hash:[u8;32], mode:u8,
+        start:i64, interval:i64, band_bps:u16, lower:u64, upper:u64, attestor:Pubkey)->Result<()> {
+        let now=Clock::get()?.unix_timestamp;
+        require!(start>now && interval>=120 && interval<=604800 && start.checked_add(2*interval+60).is_some()
+            && spec_hash != [0;32] && attestor != Pubkey::default(),Fault::Terms);
+        require!((mode==0 && band_bps>0 && band_bps<=5000 && lower==0 && upper==0)
+            || (mode==1 && band_bps==0 && lower>0 && upper>lower),Fault::Terms);
+        let m=&mut ctx.accounts.path;
+        m.creator=ctx.accounts.creator.key();m.market_id=market_id;m.spec_hash=spec_hash;
+        m.attestor=attestor;m.mode=mode;m.start=start;m.interval=interval;m.band_bps=band_bps;
+        m.lower=lower;m.upper=upper;
+        Ok(())
+    }
+    pub fn stake_path(ctx:Context<StakePath>, outcome:u8, amount:u64)->Result<()> {
+        let m=&mut ctx.accounts.path;
+        require!(Clock::get()?.unix_timestamp<m.start && m.state==0 && amount>0
+            && outcome < if m.mode==0 {9} else {3},Fault::Terms);
+        let i=outcome as usize;
+        m.total=m.total.checked_add(amount).ok_or(Fault::Overflow)?;
+        m.pools[i]=m.pools[i].checked_add(amount).ok_or(Fault::Overflow)?;
+        let p=&mut ctx.accounts.position;
+        p.stakes[i]=p.stakes[i].checked_add(amount).ok_or(Fault::Overflow)?;
+        deposit(&ctx.accounts.owner,&m.to_account_info(),&ctx.accounts.system_program,amount)
+    }
+    pub fn observe_path(ctx:Context<ObservePath>, index:u8, value:u64, evidence:[u8;32])->Result<()> {
+        let m=&mut ctx.accounts.path;
+        require!(m.state==0 && index<3 && index==m.count && value>0 && evidence != [0;32],Fault::Terms);
+        let now=Clock::get()?.unix_timestamp;
+        let scheduled=m.start+(index as i64)*m.interval;
+        require!(now>=scheduled && now<scheduled+60,Fault::Terms);
+        m.samples[index as usize]=value;m.evidence[index as usize]=evidence;m.observed_at[index as usize]=now;m.count+=1;
+        Ok(())
+    }
+    pub fn finalize_path(ctx:Context<FinalizePath>)->Result<()> {
+        let m=&mut ctx.accounts.path;
+        require!(m.state==0 && Clock::get()?.unix_timestamp>=m.start+2*m.interval+60,Fault::Terms);
+        if m.count!=3 {m.state=2;return Ok(())}
+        let winner=path_outcome(m.mode,m.samples,m.band_bps,m.lower,m.upper);
+        m.winner=winner;
+        m.state=if m.pools[winner as usize]==0 {2} else {1};
+        Ok(())
+    }
+    pub fn claim_path(ctx:Context<ClaimPath>)->Result<()> {
+        let m=&ctx.accounts.path;let p=&mut ctx.accounts.position;
+        require!(m.state!=0 && !p.claimed,Fault::Terms);
+        let due=if m.state==2 {p.stakes.iter().try_fold(0u64,|a,b|a.checked_add(*b)).ok_or(Fault::Overflow)?}
+            else {ratio(m.total,p.stakes[m.winner as usize],m.pools[m.winner as usize])};
+        require!(due>0,Fault::Empty);
+        p.claimed=true;
+        m.sub_lamports(due)?;ctx.accounts.owner.add_lamports(due)?;
+        Ok(())
+    }
+
     pub fn register(ctx: Context<Register>, digest: [u8;32], price: u64, cap: u64,
                     fund_until: i64, measure_until: i64, target: u64, creator_bps: u16) -> Result<()> {
         require!(price > 0 && cap > 0 && target > 0 && creator_bps <= 10_000
@@ -247,3 +302,65 @@ pub struct RevokeBudget<'info> {
 }
 #[error_code]
 pub enum Fault { Terms, Empty, Overflow }
+
+
+// Direction bins: down=0, flat=1, up=2. A move exactly at the band is directional.
+fn path_leg(a:u64,b:u64,band:u16)->u8{
+    let lhs=(b as u128)*10000;
+    if lhs <= (a as u128)*(10000-band as u128) {0}
+    else if lhs >= (a as u128)*(10000+band as u128) {2}
+    else {1}
+}
+fn path_outcome(mode:u8,s:[u64;3],band:u16,lower:u64,upper:u64)->u8{
+    if mode==0 {return 3*path_leg(s[0],s[1],band)+path_leg(s[1],s[2],band)}
+    for v in s {if v<=lower{return 0} if v>=upper{return 1}}
+    2 // neither barrier observed at scheduled samples
+}
+#[account]
+#[derive(InitSpace)]
+pub struct PathMarket {
+    pub creator:Pubkey,pub market_id:[u8;32],pub spec_hash:[u8;32],pub attestor:Pubkey,
+    pub mode:u8,pub start:i64,pub interval:i64,pub band_bps:u16,pub lower:u64,pub upper:u64,
+    pub pools:[u64;9],pub total:u64,pub samples:[u64;3],pub evidence:[[u8;32];3],
+    pub observed_at:[i64;3],pub count:u8,pub winner:u8,pub state:u8
+}
+#[account]
+#[derive(InitSpace)]
+pub struct PathPosition {pub stakes:[u64;9],pub claimed:bool}
+#[derive(Accounts)]
+#[instruction(market_id:[u8;32])]
+pub struct CreatePath<'info>{
+    #[account(mut)] pub creator:Signer<'info>,
+    #[account(init,payer=creator,space=8+PathMarket::INIT_SPACE,seeds=[b"path",creator.key().as_ref(),market_id.as_ref()],bump)]
+    pub path:Account<'info,PathMarket>,pub system_program:Program<'info,System>
+}
+#[derive(Accounts)]
+pub struct StakePath<'info>{
+    #[account(mut)] pub owner:Signer<'info>,
+    #[account(mut)] pub path:Account<'info,PathMarket>,
+    #[account(init_if_needed,payer=owner,space=8+PathPosition::INIT_SPACE,seeds=[b"path-position",path.key().as_ref(),owner.key().as_ref()],bump)]
+    pub position:Account<'info,PathPosition>,pub system_program:Program<'info,System>
+}
+#[derive(Accounts)]
+pub struct ObservePath<'info>{
+    pub attestor:Signer<'info>,
+    #[account(mut,has_one=attestor)] pub path:Account<'info,PathMarket>
+}
+#[derive(Accounts)]
+pub struct FinalizePath<'info>{#[account(mut)] pub path:Account<'info,PathMarket>}
+#[derive(Accounts)]
+pub struct ClaimPath<'info>{
+    #[account(mut)] pub owner:Signer<'info>,
+    #[account(mut)] pub path:Account<'info,PathMarket>,
+    #[account(mut,seeds=[b"path-position",path.key().as_ref(),owner.key().as_ref()],bump)] pub position:Account<'info,PathPosition>
+}
+#[cfg(test)]
+mod path_tests{
+ use super::*;
+ #[test] fn distinct_paths_same_terminal(){
+  assert_eq!(path_outcome(0,[10000,12000,11000],100,0,0),6);
+  assert_eq!(path_outcome(0,[10000,9000,11000],100,0,0),2);
+  assert_eq!(path_outcome(0,[10000,10000,10000],100,0,0),4);
+ }
+ #[test] fn first_sampled_barrier(){assert_eq!(path_outcome(1,[100,120,80],0,90,110),1);assert_eq!(path_outcome(1,[100,80,120],0,90,110),0);assert_eq!(path_outcome(1,[100,101,99],0,90,110),2);}
+}

@@ -2,7 +2,7 @@ import http from 'node:http';
 import {readFileSync} from 'node:fs';
 import {tradingRoutes} from '../trading/routes.mjs';
 import {catalog,runTool} from './tools.mjs';
-const assets=new Map([['/', ['index.html','text/html; charset=utf-8']],['/app.js',['app.js','text/javascript; charset=utf-8']],['/trade',['trade.html','text/html; charset=utf-8']],['/trade.js',['trade.js','text/javascript; charset=utf-8']],['/trade.css',['trade.css','text/css; charset=utf-8']],['/style.css',['style.css','text/css; charset=utf-8']]].map(([route,[file,type]])=>[route,{type,bytes:readFileSync(new URL(file,import.meta.url))}]));
+const assets=new Map([['/', ['index.html','text/html; charset=utf-8']],['/app.js',['app.js','text/javascript; charset=utf-8']],['/trade',['trade.html','text/html; charset=utf-8']],['/paths',['paths.html','text/html; charset=utf-8']],['/paths.js',['paths.js','text/javascript; charset=utf-8']],['/trade.js',['trade.js','text/javascript; charset=utf-8']],['/trade.css',['trade.css','text/css; charset=utf-8']],['/style.css',['style.css','text/css; charset=utf-8']]].map(([route,[file,type]])=>[route,{type,bytes:readFileSync(new URL(file,import.meta.url))}]));
 export function createServer({paidRuntime=process.env.PAID_RUNTIME_URL,socialRoot=process.env.SOCIAL_DATA_DIR,socialDomain=process.env.SOCIAL_DOMAIN,request=fetch}={}){
  const upstream=paidRuntime?new URL(paidRuntime):null;
  if(upstream&&(!['http:','https:'].includes(upstream.protocol)||upstream.username||upstream.password||upstream.search||upstream.hash))throw Error('Invalid paid runtime URL');

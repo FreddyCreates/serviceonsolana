@@ -87,3 +87,7 @@ See [wallet platform](docs/wallet-platform.md) for the owner-side encrypted wall
 ## Call for Wallets gateway
 
 See [funding and trading gateway](docs/call-for-wallets.md) for Transak sessions, Jupiter market reads and the owner-authorized pm-AMM devnet swap runner. These are source implementations pending provider/network certification. No real-fund or sponsor traction claims.
+
+## Social trading desk
+
+Open `/trade` on the storefront. Read venue books and prediction events, sign public ideas with Phantom, follow traders locally and review independent exposure limits. See [social trading guide](docs/social-trading.md). No browser orders or verified performance leaderboard yet.

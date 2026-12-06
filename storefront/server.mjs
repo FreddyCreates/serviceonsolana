@@ -1,14 +1,17 @@
 import http from 'node:http';
 import {readFileSync} from 'node:fs';
+import {tradingRoutes} from '../trading/routes.mjs';
 import {catalog,runTool} from './tools.mjs';
-const assets=new Map([['/', ['index.html','text/html; charset=utf-8']],['/app.js',['app.js','text/javascript; charset=utf-8']],['/style.css',['style.css','text/css; charset=utf-8']]].map(([route,[file,type]])=>[route,{type,bytes:readFileSync(new URL(file,import.meta.url))}]));
-export function createServer({paidRuntime=process.env.PAID_RUNTIME_URL}={}){
+const assets=new Map([['/', ['index.html','text/html; charset=utf-8']],['/app.js',['app.js','text/javascript; charset=utf-8']],['/trade',['trade.html','text/html; charset=utf-8']],['/trade.js',['trade.js','text/javascript; charset=utf-8']],['/trade.css',['trade.css','text/css; charset=utf-8']],['/style.css',['style.css','text/css; charset=utf-8']]].map(([route,[file,type]])=>[route,{type,bytes:readFileSync(new URL(file,import.meta.url))}]));
+export function createServer({paidRuntime=process.env.PAID_RUNTIME_URL,socialRoot=process.env.SOCIAL_DATA_DIR,socialDomain=process.env.SOCIAL_DOMAIN,request=fetch}={}){
  const upstream=paidRuntime?new URL(paidRuntime):null;
  if(upstream&&(!['http:','https:'].includes(upstream.protocol)||upstream.username||upstream.password||upstream.search||upstream.hash))throw Error('Invalid paid runtime URL');
+ const trading=tradingRoutes({root:socialRoot,domain:socialDomain,request});
  let active=0;
  const server=http.createServer(async(req,res)=>{
   res.setHeader('x-content-type-options','nosniff');res.setHeader('referrer-policy','no-referrer');res.setHeader('cache-control','no-store');res.setHeader('content-security-policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
   const send=(status,value)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};
+  if(await trading.handle(req,res))return;
   if(req.method==='GET'&&assets.has(req.url)){const a=assets.get(req.url);res.writeHead(200,{'content-type':a.type});return res.end(a.bytes);}
   if(req.method==='GET'&&req.url==='/api/catalog')return send(200,{services:catalog,mode:'free',walletRequired:false});
   if(req.method==='GET'&&req.url==='/api/paid-services'){
@@ -22,6 +25,6 @@ export function createServer({paidRuntime=process.env.PAID_RUNTIME_URL}={}){
   try{let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>16384){res.setHeader('connection','close');return send(413,{error:'Request too large'});}chunks.push(chunk);}
    const result=runTool(match[1],JSON.parse(Buffer.concat(chunks)));return send(200,{service:match[1],mode:'free',result});
   }catch{return send(400,{error:'Invalid input for this service'});}finally{active--;}
- });server.requestTimeout=10000;server.headersTimeout=5000;return server;
+ });server.once('close',()=>trading.close());server.requestTimeout=10000;server.headersTimeout=5000;return server;
 }
 if(process.argv[1]&&import.meta.url===new URL('file://'+process.argv[1]).href)createServer().listen(Number(process.env.PORT||8080),'0.0.0.0');

@@ -18,7 +18,7 @@ export default async function handler(req,res){
  const op=req.query.op,country=process.env.VERCEL==='1'?req.headers['x-vercel-ip-country']:undefined;
  if(req.method==='GET'){
  if(op==='config')return res.json({network:'mainnet-beta',eligible:eligible(country),predictionConfigured:!!process.env.JUPITER_API_KEY});
- if(op==='stats'){if(!Object.hasOwn(mints,req.query.asset))throw Error('Invalid asset');return res.json({source:'Jupiter Perps',observedAt:Date.now(),data:await provider(perps,'/market-stats?'+new URLSearchParams({mint:mints[req.query.asset]}))});}
+ if(op==='stats'){if(!Object.hasOwn(mints,req.query.asset))throw Error('Invalid asset');const data=await provider(perps,'/market-stats?'+new URLSearchParams({mint:mints[req.query.asset]}));return res.json({source:'Jupiter Perps',observedAt:Date.now(),data});}
  if(op==='events'){const category=req.query.category||'trending',query=String(req.query.query||'').trim();if(!cats.includes(category)||query.length>200)throw Error('Invalid filter');const q=query?{query,limit:'20'}:{filter:'trending',includeMarkets:'true',start:'0',end:'20',...(category==='trending'?{}:{category})};const data=await provider(predict,(query?'/events/search?':'/events?')+new URLSearchParams(q));if(!Array.isArray(data.data))throw Error('Invalid market response');return res.json({source:'Jupiter Predict',observedAt:Date.now(),events:data.data});}
  if(op==='positions')return res.json(await provider(perps,'/positions?'+new URLSearchParams({walletAddress:wallet(req.query.wallet)})));
  if(op==='predict-positions')return res.json(await provider(predict,'/positions?'+new URLSearchParams({ownerPubkey:wallet(req.query.wallet)})));

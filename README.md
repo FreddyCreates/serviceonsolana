@@ -103,3 +103,7 @@ Pyth SOL/USD modes and a finalized devnet registry are added in source. See [ora
 ## Hackathon app deployment
 
 The Dockerfile installs pinned direct dependencies, builds the browser wallet bundle, runs JS tests and serves the storefront by default. `npm start` now starts the storefront; `npm run start:legacy` retains the original HTTP WASM service. `/paths` supports browser-signed devnet stake/finalize/claim with Phantom, pinned devnet RPC, verified registry, message integrity check and a local pre-broadcast signature journal. No browser actions without a deployed PATH_PROGRAM_ID. Browser bundle and deployment are not yet certified. Missing local storage fails closed. Cross-tab concurrent operations and cross-device journal recovery remain outstanding.
+
+## Coffer — Markets in motion
+
+The Vercel entry now opens the mainnet-oriented animated terminal; `/services` preserves the free service catalog, `/social` and `/paths` preserve their workspaces. Real provider session samples, JLP AUM, wallet balance and position cards replace decorative financial data. See [submission and evidence pack](docs/hackathon-submission.md). Financial writes remain gated; no network trade is certified by a UI build.

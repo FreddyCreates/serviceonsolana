@@ -30,6 +30,10 @@
     {
       "source": "/api/paid-services",
       "destination": "/api/legacy?op=paid-services"
+    },
+    {
+      "source": "/services",
+      "destination": "/services.html"
     }
   ],
   "headers": [

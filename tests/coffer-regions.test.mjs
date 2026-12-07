@@ -22,6 +22,9 @@ async function runEntry(source, html, helpers, check){
     replaceChildren(...kids){this.children=kids}
   }
   const elements=Object.fromEntries([...ids].map(id=>[id,new Node()]));
+  elements.asset.value='SOL';
+  const tape=['SOL','BTC','ETH'].map((asset)=>{const parts={strong:new Node(),small:new Node()};const n=new Node();n.dataset={asset};n.querySelector=id=>parts[id];return n;});
+  elements['price-tape'].querySelectorAll=()=>tape;
   elements['region-language'].value='auto';
   const requests=[], pending=[];
   class Fields { constructor(){return [['query',elements['market-query'].value],['category','trending']]}}
@@ -34,7 +37,7 @@ async function runEntry(source, html, helpers, check){
       const params=new URL('https://coffer.test'+url).searchParams;
       requests.push([params,options]);
       if(params.get('op')==='config')return reply({eligible:false});
-      if(params.get('op')==='stats')return reply({data:{price:0},observedAt:0});
+      if(params.get('op')==='stats')return reply({source:'Jupiter Perps',data:{price:params.get('asset')==='ETH'?0:'120.25'},observedAt:1});
       return new Promise(resolve=>pending.push(resolve));
     }, Fields);
   check(elements['regional-desk'].lang,'es');
@@ -58,6 +61,10 @@ async function runEntry(source, html, helpers, check){
   check(elements['eligibility'].textContent.startsWith('Read-only:'),true);
   check(elements['perps-controls'].disabled,true);
   check(elements['predict-controls'].disabled,true);
+  check(tape[0].querySelector('strong').textContent,'$120.25');
+  check(tape[2].querySelector('strong').textContent,'Unavailable');
+  check(requests.filter(([query])=>query.get('op')==='stats'&&query.get('asset')==='SOL').length,1);
+  check(elements.price.textContent.startsWith('Jupiter reported price: $120.25'),true);
 }
 
 test('regional entry only searches and ignores late responses',async()=>{

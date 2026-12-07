@@ -13,3 +13,13 @@ main{max-width:1500px}.desk-head{display:flex;align-items:center;justify-content
 .coffer-v1 #region-topics{display:flex;flex-wrap:wrap;gap:.4rem}
 .coffer-v1 #events article span{display:inline-block;margin-right:.55rem}
 @media(max-width:720px){.coffer-v1 .market-hero{grid-template-columns:1fr;gap:1rem}.coffer-v1 header{flex-wrap:wrap}}
+
+.coffer-v1 .market-hero{background:radial-gradient(ellipse at 90% 10%,#243950 0%,transparent 57%),linear-gradient(135deg,#111725,#122127)}
+.coffer-v1 .market-hero h1 span{color:#70ead0}
+.coffer-v1 .coffer-mark{display:inline-grid;place-items:center;width:1.65rem;height:1.65rem;border:1px solid #7fe7c9;border-radius:.4rem;color:#7fe7c9;margin-right:.15rem}
+.coffer-v1 .market-tape{display:grid;grid-template-columns:minmax(11rem,1fr) minmax(0,3fr);gap:1rem;align-items:center;padding:1rem;border:1px solid #46545d;border-radius:.9rem;margin-bottom:1rem}
+.coffer-v1 .market-tape h2{margin:.3rem 0;font-size:1.2rem}.coffer-v1 #price-tape{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.55rem}
+.coffer-v1 #price-tape button{display:flex;flex-direction:column;gap:.25rem;align-items:flex-start;text-align:left;padding:.8rem;border-radius:.55rem;min-width:0}.coffer-v1 #price-tape strong{font-size:clamp(.9rem,2vw,1.3rem)}
+.coffer-v1 .coffer-capabilities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem;margin:0 0 1.3rem}.coffer-v1 .coffer-capabilities article{height:100%}.coffer-v1 .coffer-capabilities h2{font-size:1.05rem}
+@media(max-width:720px){.coffer-v1 .market-tape,.coffer-v1 .coffer-capabilities{grid-template-columns:1fr}.coffer-v1 #price-tape button{padding:.55rem}}
+@media(max-width:345px){.coffer-v1 #price-tape{grid-template-columns:1fr}}

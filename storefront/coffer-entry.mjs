@@ -7,8 +7,31 @@ async function network(){if(await rpc.getGenesisHash()!=='5eykt4UsFv8P8NJdTREpY1
 const receipt=s=>$('receipt').textContent=s;
 const node=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n;};
 $('connect').onclick=async()=>{try{const p=window.coffer?.solana||window.phantom?.solana;if(!p?.signTransaction)throw Error('Coffer or Phantom required');const r=await p.connect();await network();wallet={p,address:r.publicKey.toString()};$('wallet').textContent=wallet.address;order=null;$('sign').disabled=true;}catch(e){receipt(e.message);}};
-async function stats(){const asset=$('asset').value;try{const r=await api('stats',{asset});if($('asset').value===asset){const value=Number(r.data?.price);$('price').textContent=Number.isFinite(value)&&value>0?'Jupiter reported price: '+new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:4}).format(value)+' · '+new Date(r.observedAt).toLocaleTimeString():'Jupiter did not return a price.';}}catch{if($('asset').value===asset)$('price').textContent='Jupiter Perps price is unavailable right now.';}}
+const statsCache=new Map(), priceFormat=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:4});
+async function marketSnapshot(asset){
+  const prior=statsCache.get(asset);
+  if(prior&&Date.now()-prior.at<12000)return prior.request;
+  const entry={at:Date.now(),request:api('stats',{asset}).then(r=>{
+    const price=Number(r.data?.price),time=Number(r.observedAt);
+    if(r.source!=='Jupiter Perps'||!Number.isFinite(price)||price<=0||!Number.isFinite(time)||time<=0)throw Error('Invalid quote');
+    return {price:priceFormat.format(price),time:new Date(time).toLocaleTimeString()};
+  })};
+  statsCache.set(asset,entry);
+  return entry.request;
+}
+async function stats(){
+  const asset=$('asset').value;
+  try{
+    const snap=await marketSnapshot(asset);
+    if($('asset').value===asset)$('price').textContent='Jupiter reported price: '+snap.price+' · '+snap.time;
+  }catch{if($('asset').value===asset)$('price').textContent='Jupiter Perps price is unavailable right now.';}
+}
 $('asset').onchange=stats;
+if($('price-tape')?.querySelectorAll)for(const button of $('price-tape').querySelectorAll('[data-asset]')){
+  const asset=button.dataset.asset;
+  button.onclick=()=>{$('asset').value=asset;void stats();$('perps-desk').scrollIntoView({block:'nearest'});};
+  marketSnapshot(asset).then(snap=>{button.querySelector('strong').textContent=snap.price;button.querySelector('small').textContent='Fetched '+snap.time;},()=>{button.querySelector('strong').textContent='Unavailable';button.querySelector('small').textContent='No Jupiter snapshot';});
+}
 const cents=x=>Number.isFinite(Number(x))&&x!==null&&x!==undefined&&Number(x)>=0&&Number(x)<=1000000?(Number(x)/10000).toFixed(1)+'¢':'—';
 const eventRequests=createRequestGate();
 const userSearch=$('market-query'), regionalSelect=$('region'), languageSelect=$('region-language');

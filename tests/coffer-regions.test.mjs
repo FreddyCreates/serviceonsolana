@@ -2,6 +2,7 @@ import test from 'node:test';
 import {strictEqual as check, deepStrictEqual as equal} from 'node:assert';
 import {readFile} from 'node:fs/promises';
 import * as regions from '../storefront/coffer-regions.mjs';
+import * as snapshots from '../storefront/coffer-snapshots.mjs';
 
 test('regional defaults, language override, and safe fallbacks',()=>{
   for(const [id,lang,locale] of [['us','en','en-US'],['mx','es','es-MX'],['br','pt','pt-BR'],['latam','es','es-419']]){
@@ -26,18 +27,20 @@ async function runEntry(source, html, helpers, check){
   const tape=['SOL','BTC','ETH'].map((asset)=>{const parts={strong:new Node(),small:new Node()};const n=new Node();n.dataset={asset};n.querySelector=id=>parts[id];return n;});
   elements['price-tape'].querySelectorAll=()=>tape;
   elements['region-language'].value='auto';
+  let clock=100_000, price=120.25;
   const requests=[], pending=[];
   class Fields { constructor(){return [['query',elements['market-query'].value],['category','trending']]}}
   const AsyncFn=Object.getPrototypeOf(async function(){}).constructor;
-  const fn=new AsyncFn('Connection','Transaction','VersionedTransaction','Buffer','resolveDesk','marketFilters','createRequestGate','document','location','fetch','FormData',source.replace(/^import .*\n/gm,''));
+  const fn=new AsyncFn('Connection','Transaction','VersionedTransaction','Buffer','resolveDesk','marketFilters','createRequestGate','createMarketSnapshots','describeMarketSnapshot','window','setInterval','document','location','fetch','FormData',source.replace(/^import .*\n/gm,''));
   const reply=data=>({ok:true,json:async()=>data});
-  await fn(class {},{}, {}, {},helpers.resolveDesk,helpers.marketFilters,helpers.createRequestGate,
-    {getElementById:id=>elements[id],createElement:()=>new Node()}, {search:'?desk=mx'},
+  await fn(class {},{}, {}, {},helpers.resolveDesk,helpers.marketFilters,helpers.createRequestGate,(load,onChange)=>snapshots.createMarketSnapshots(load,onChange,()=>clock),snapshots.describeMarketSnapshot,
+    {addEventListener(){}},()=>{},
+    {getElementById:id=>elements[id],createElement:()=>new Node(),addEventListener(){}}, {search:'?desk=mx'},
     (url,options)=>{
       const params=new URL('https://coffer.test'+url).searchParams;
       requests.push([params,options]);
       if(params.get('op')==='config')return reply({eligible:false});
-      if(params.get('op')==='stats')return reply({source:'Jupiter Perps',data:{price:params.get('asset')==='ETH'?0:'120.25'},observedAt:1});
+      if(params.get('op')==='stats')return reply({source:'Jupiter Perps',data:{price:params.get('asset')==='ETH'?0:price},observedAt:clock});
       return new Promise(resolve=>pending.push(resolve));
     }, Fields);
   check(elements['regional-desk'].lang,'es');
@@ -64,7 +67,19 @@ async function runEntry(source, html, helpers, check){
   check(tape[0].querySelector('strong').textContent,'$120.25');
   check(tape[2].querySelector('strong').textContent,'Unavailable');
   check(requests.filter(([query])=>query.get('op')==='stats'&&query.get('asset')==='SOL').length,1);
-  check(elements.price.textContent.startsWith('Jupiter reported price: $120.25'),true);
+  check(elements.price.textContent.includes('SOL · $120.25 · Fetched'),true);
+  clock += 12_000; price=113;
+  elements.asset.onchange();
+  for(let i=0;i<12;i++)await Promise.resolve();
+  check(tape[0].querySelector('strong').textContent,'$113.00');
+  check(elements.price.textContent.includes('SOL · $113.00 · Fetched'),true);
+  clock += 12_000; price=0;
+  elements.asset.onchange();
+  for(let i=0;i<12;i++)await Promise.resolve();
+  check(tape[0].querySelector('strong').textContent,'$113.00');
+  check(tape[0].querySelector('small').textContent.startsWith('Stale · last fetched'),true);
+  check(elements.price.textContent.includes('SOL · $113.00 · Stale · last fetched'),true);
+
 }
 
 test('regional entry only searches and ignores late responses',async()=>{

@@ -1,16 +1,19 @@
 import http from 'node:http';
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
 import {tradingRoutes} from '../trading/routes.mjs';
 import {catalog,runTool} from './tools.mjs';
 const assets=new Map([['/', ['index.html','text/html; charset=utf-8']],['/app.js',['app.js','text/javascript; charset=utf-8']],['/trade',['trade.html','text/html; charset=utf-8']],['/paths',['paths.html','text/html; charset=utf-8']],['/paths.js',['paths.js','text/javascript; charset=utf-8']],['/trade.js',['trade.js','text/javascript; charset=utf-8']],['/trade.css',['trade.css','text/css; charset=utf-8']],['/style.css',['style.css','text/css; charset=utf-8']]].map(([route,[file,type]])=>[route,{type,bytes:readFileSync(new URL(file,import.meta.url))}]));
+const browserBundle=new URL('path-wallet.bundle.js',import.meta.url);
+if(existsSync(browserBundle))assets.set('/path-wallet.bundle.js',{type:'text/javascript; charset=utf-8',bytes:readFileSync(browserBundle)});
 export function createServer({paidRuntime=process.env.PAID_RUNTIME_URL,socialRoot=process.env.SOCIAL_DATA_DIR,socialDomain=process.env.SOCIAL_DOMAIN,request=fetch}={}){
  const upstream=paidRuntime?new URL(paidRuntime):null;
  if(upstream&&(!['http:','https:'].includes(upstream.protocol)||upstream.username||upstream.password||upstream.search||upstream.hash))throw Error('Invalid paid runtime URL');
  const trading=tradingRoutes({root:socialRoot,domain:socialDomain,request});
  let active=0;
  const server=http.createServer(async(req,res)=>{
-  res.setHeader('x-content-type-options','nosniff');res.setHeader('referrer-policy','no-referrer');res.setHeader('cache-control','no-store');res.setHeader('content-security-policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+  res.setHeader('x-content-type-options','nosniff');res.setHeader('referrer-policy','no-referrer');res.setHeader('cache-control','no-store');res.setHeader('content-security-policy',"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.devnet.solana.com wss://api.devnet.solana.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
   const send=(status,value)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};
+  if(req.method==='GET'&&req.url==='/health')return send(200,{status:'ok',walletBundle:assets.has('/path-wallet.bundle.js')});
   if(await trading.handle(req,res))return;
   if(req.method==='GET'&&assets.has(req.url)){const a=assets.get(req.url);res.writeHead(200,{'content-type':a.type});return res.end(a.bytes);}
   if(req.method==='GET'&&req.url==='/api/catalog')return send(200,{services:catalog,mode:'free',walletRequired:false});

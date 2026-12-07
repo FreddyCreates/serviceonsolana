@@ -99,3 +99,7 @@ Open `/paths` for the nine-outcome trajectory and three-outcome sampled barrier 
 ## Oracle path markets and finalized registry
 
 Pyth SOL/USD modes and a finalized devnet registry are added in source. See [oracle release](docs/oracle-path-release.md) for verified-account conditions, keeper requirements and remaining certification.
+
+## Hackathon app deployment
+
+The Dockerfile installs pinned direct dependencies, builds the browser wallet bundle, runs JS tests and serves the storefront by default. `npm start` now starts the storefront; `npm run start:legacy` retains the original HTTP WASM service. `/paths` supports browser-signed devnet stake/finalize/claim with Phantom, pinned devnet RPC, verified registry, message integrity check and a local pre-broadcast signature journal. No browser actions without a deployed PATH_PROGRAM_ID. Browser bundle and deployment are not yet certified. Missing local storage fails closed. Cross-tab concurrent operations and cross-device journal recovery remain outstanding.

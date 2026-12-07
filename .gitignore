@@ -6,3 +6,5 @@ test-ledger/
 *-keypair.json
 
 evidence/
+
+storefront/path-wallet.bundle.js

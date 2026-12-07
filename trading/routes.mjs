@@ -1,3 +1,4 @@
+import {readPathMarkets} from './path-chain.mjs';
 import {evaluatePath,poolPreview,planPerpPath} from './path-market.mjs';
 import {openSocial} from './social.mjs';
 import {perpBook,predictions,reviewCopy} from './markets.mjs';
@@ -12,6 +13,7 @@ export function tradingRoutes({root,domain,request=fetch}={}){
   const send=(code,data)=>{res.writeHead(code,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(data));return true;};
   if(active>=12)return send(503,{error:'Trading gateway busy'});active++;
   try{
+   if(req.method==='GET'&&url.pathname==='/api/trading/path-markets'){try{return send(200,await cached('path-markets',()=>readPathMarkets({program:process.env.PATH_PROGRAM_ID,rpc:process.env.PATH_RPC_URL,request})));}catch{return send(503,{error:'Devnet path program or RPC unavailable; no synthetic markets'});}}
    if(req.method==='GET'&&url.pathname==='/api/trading/config')return send(200,{socialEnabled:!!social,domain:domain||null,mode:'review-only; no financial signing in browser'});
    if(req.method==='GET'&&url.pathname==='/api/trading/feed'){if(!social)return send(503,{error:'Social store not configured'});return send(200,{ideas:social.feed(url.searchParams.get('author')||undefined)});}
    if(req.method==='GET'&&url.pathname==='/api/trading/perps'){const s=url.searchParams.get('symbol');try{return send(200,await cached('perp:'+s,()=>perpBook(s,{request})));}catch{return send(503,{error:'No fresh venue book'});}}

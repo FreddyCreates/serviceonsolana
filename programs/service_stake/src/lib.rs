@@ -13,9 +13,11 @@ pub mod service_stake {
         start:i64, interval:i64, band_bps:u16, lower:u64, upper:u64, attestor:Pubkey)->Result<()> {
         let now=Clock::get()?.unix_timestamp;
         require!(start>now && interval>=120 && interval<=604800 && start.checked_add(2*interval+60).is_some()
-            && spec_hash != [0;32] && attestor != Pubkey::default(),Fault::Terms);
-        require!((mode==0 && band_bps>0 && band_bps<=5000 && lower==0 && upper==0)
-            || (mode==1 && band_bps==0 && lower>0 && upper>lower),Fault::Terms);
+            && spec_hash != [0;32] && attestor != Pubkey::default() && mode<4,Fault::Terms);
+        // For oracle modes, the existing attestor field stores immutable feed ID bytes.
+        if mode>=2 {require!(attestor.to_bytes()==SOL_USD_FEED,Fault::Terms);}
+        require!((mode%2==0 && band_bps>0 && band_bps<=5000 && lower==0 && upper==0)
+            || (mode%2==1 && band_bps==0 && lower>0 && upper>lower),Fault::Terms);
         let m=&mut ctx.accounts.path;
         m.creator=ctx.accounts.creator.key();m.market_id=market_id;m.spec_hash=spec_hash;
         m.attestor=attestor;m.mode=mode;m.start=start;m.interval=interval;m.band_bps=band_bps;
@@ -25,7 +27,7 @@ pub mod service_stake {
     pub fn stake_path(ctx:Context<StakePath>, outcome:u8, amount:u64)->Result<()> {
         let m=&mut ctx.accounts.path;
         require!(Clock::get()?.unix_timestamp<m.start && m.state==0 && amount>0
-            && outcome < if m.mode==0 {9} else {3},Fault::Terms);
+            && outcome < (if m.mode%2==0 {9} else {3}),Fault::Terms);
         let i=outcome as usize;
         m.total=m.total.checked_add(amount).ok_or(Fault::Overflow)?;
         m.pools[i]=m.pools[i].checked_add(amount).ok_or(Fault::Overflow)?;
@@ -35,11 +37,28 @@ pub mod service_stake {
     }
     pub fn observe_path(ctx:Context<ObservePath>, index:u8, value:u64, evidence:[u8;32])->Result<()> {
         let m=&mut ctx.accounts.path;
-        require!(m.state==0 && index<3 && index==m.count && value>0 && evidence != [0;32],Fault::Terms);
+        require!(m.mode<2 && m.state==0 && index<3 && index==m.count && value>0 && evidence != [0;32],Fault::Terms);
         let now=Clock::get()?.unix_timestamp;
         let scheduled=m.start+(index as i64)*m.interval;
         require!(now>=scheduled && now<scheduled+60,Fault::Terms);
         m.samples[index as usize]=value;m.evidence[index as usize]=evidence;m.observed_at[index as usize]=now;m.count+=1;
+        Ok(())
+    }
+    // Price modes accept only fully verified Pyth Receiver accounts. No caller-supplied price.
+    pub fn observe_pyth_path(ctx:Context<ObservePythPath>,index:u8)->Result<()> {
+        let m=&mut ctx.accounts.path;
+        require!(m.mode>=2 && m.mode<4 && m.state==0 && index<3 && index==m.count,Fault::Terms);
+        let now=Clock::get()?.unix_timestamp;
+        let scheduled=m.start+(index as i64)*m.interval;
+        require!(now>=scheduled && now<scheduled+60,Fault::Terms);
+        let info=&ctx.accounts.price_update;
+        require_keys_eq!(*info.owner,PYTH_RECEIVER,Fault::Terms);
+        let data=info.try_borrow_data()?;
+        let (value,publish)=decode_pyth(&data,&m.attestor.to_bytes(),scheduled,now)?;
+        m.samples[index as usize]=value;
+        m.observed_at[index as usize]=publish;
+        m.evidence[index as usize]=anchor_lang::solana_program::hash::hash(&data).to_bytes();
+        m.count+=1;
         Ok(())
     }
     pub fn finalize_path(ctx:Context<FinalizePath>)->Result<()> {
@@ -312,7 +331,7 @@ fn path_leg(a:u64,b:u64,band:u16)->u8{
     else {1}
 }
 fn path_outcome(mode:u8,s:[u64;3],band:u16,lower:u64,upper:u64)->u8{
-    if mode==0 {return 3*path_leg(s[0],s[1],band)+path_leg(s[1],s[2],band)}
+    if mode%2==0 {return 3*path_leg(s[0],s[1],band)+path_leg(s[1],s[2],band)}
     for v in s {if v<=lower{return 0} if v>=upper{return 1}}
     2 // neither barrier observed at scheduled samples
 }
@@ -363,4 +382,56 @@ mod path_tests{
   assert_eq!(path_outcome(0,[10000,10000,10000],100,0,0),4);
  }
  #[test] fn first_sampled_barrier(){assert_eq!(path_outcome(1,[100,120,80],0,90,110),1);assert_eq!(path_outcome(1,[100,80,120],0,90,110),0);assert_eq!(path_outcome(1,[100,101,99],0,90,110),2);}
+}
+
+
+// Original Pyth Core Receiver (same program ID on devnet and mainnet).
+const PYTH_RECEIVER:Pubkey=anchor_lang::solana_program::pubkey!("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
+const SOL_USD_FEED:[u8;32]=[0xef,0x0d,0x8b,0x6f,0xda,0x2c,0xeb,0xa4,0x1d,0xa1,0x5d,0x40,0x95,0xd1,0xda,0x39,0x2a,0x0d,0x2f,0x8e,0xd0,0xc6,0xc7,0xbc,0x0f,0x4c,0xfa,0xc8,0xc2,0x80,0xb5,0x6d];
+#[derive(Accounts)]
+pub struct ObservePythPath<'info>{
+    #[account(mut)] pub path:Account<'info,PathMarket>,
+    /// CHECK: receiver ownership, account discriminator, full verification, feed ID and timestamp checked in instruction.
+    pub price_update:UncheckedAccount<'info>
+}
+// Original PriceUpdateV2 Borsh wire format, Full verification variant only.
+// The previous publish time must precede the checkpoint: first signed update at/after it.
+fn decode_pyth(data:&[u8],feed:&[u8;32],scheduled:i64,now:i64)->Result<(u64,i64)>{
+    let discriminator=anchor_lang::solana_program::hash::hash(b"account:PriceUpdateV2").to_bytes();
+    require!(data.len()>=133 && data.len()<=134 && data[..8]==discriminator[..8] && data[40]==1 && data[41..73]==feed[..],Fault::Terms);
+    let price=i64::from_le_bytes(data[73..81].try_into().unwrap());
+    let conf=u64::from_le_bytes(data[81..89].try_into().unwrap());
+    let exponent=i32::from_le_bytes(data[89..93].try_into().unwrap());
+    let publish=i64::from_le_bytes(data[93..101].try_into().unwrap());
+    let previous=i64::from_le_bytes(data[101..109].try_into().unwrap());
+    require!(price>0 && exponent>=-12 && exponent<=0 && publish>=scheduled && publish<=now
+        && previous<scheduled && previous>0 && now-publish<60
+        && (conf as u128)*10000<=(price as u128)*100,Fault::Terms);
+    // Canonical USD micro-units; no exponent-dependent discontinuity.
+    let shift=exponent+6;
+    let p=price as u128;
+    let normalized=if shift>=0 {p.checked_mul(10u128.pow(shift as u32)).ok_or(Fault::Overflow)?}
+        else {p/10u128.pow((-shift) as u32)};
+    require!(normalized>0 && normalized<=u64::MAX as u128,Fault::Terms);
+    Ok((normalized as u64,publish))
+}
+#[cfg(test)]
+mod pyth_path_tests{
+    use super::*;
+    #[test] fn full_price_and_invalid_updates(){
+        let mut d=vec![0u8;134];
+        d[..8].copy_from_slice(&anchor_lang::solana_program::hash::hash(b"account:PriceUpdateV2").to_bytes()[..8]);
+        d[40]=1;d[41..73].copy_from_slice(&SOL_USD_FEED);
+        d[73..81].copy_from_slice(&10000000000i64.to_le_bytes());
+        d[81..89].copy_from_slice(&1000000u64.to_le_bytes());
+        d[89..93].copy_from_slice(&(-8i32).to_le_bytes());
+        d[93..101].copy_from_slice(&1001i64.to_le_bytes());
+        d[101..109].copy_from_slice(&999i64.to_le_bytes());
+        assert_eq!(decode_pyth(&d,&SOL_USD_FEED,1000,1002).unwrap(),(100000000,1001));
+        assert!(decode_pyth(&d,&[0;32],1000,1002).is_err());
+        assert!(decode_pyth(&d,&SOL_USD_FEED,1000,1061).is_err());
+        d[101..109].copy_from_slice(&1000i64.to_le_bytes());
+        assert!(decode_pyth(&d,&SOL_USD_FEED,1000,1002).is_err());
+        d[40]=0;assert!(decode_pyth(&d,&SOL_USD_FEED,1000,1002).is_err());
+    }
 }

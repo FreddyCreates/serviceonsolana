@@ -95,3 +95,7 @@ Open `/trade` on the storefront. Read venue books and prediction events, sign pu
 ## Path markets
 
 Open `/paths` for the nine-outcome trajectory and three-outcome sampled barrier scenario workbench. Anchor source adds finite-expiry collateral pools and deterministic settlement; see [path markets](docs/path-markets.md). Devnet deployment and validator tests are unverified; perp path plans do not execute orders.
+
+## Oracle path markets and finalized registry
+
+Pyth SOL/USD modes and a finalized devnet registry are added in source. See [oracle release](docs/oracle-path-release.md) for verified-account conditions, keeper requirements and remaining certification.

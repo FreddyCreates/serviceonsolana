@@ -49,13 +49,15 @@ async function runEntry(source, html, helpers, check){
   check(requests.at(-1)[0].get('query'),'Brazil');
   check(requests.every(([,options])=>!options.method),true);
   const result=name=>reply({observedAt:0,events:[{eventId:name,markets:[]}]});
-  pending[2](result('Brazil fixture'));
+  pending[3](result('Brazil fixture'));
   for(let i=0;i<5;i++)await Promise.resolve();
-  pending[1](result('stale Mexico fixture'));pending[0](result('stale initial fixture'));
+  pending[2](result('stale regional fixture'));pending[1](result('stale Mexico fixture'));pending[0](result('stale initial fixture'));
   for(let i=0;i<5;i++)await Promise.resolve();
   check(elements.events.children.length,1);
   check(elements.events.children[0].children[0].textContent,'Brazil fixture');
   check(elements['eligibility'].textContent.startsWith('Read-only:'),true);
+  check(elements['perps-controls'].disabled,true);
+  check(elements['predict-controls'].disabled,true);
 }
 
 test('regional entry only searches and ignores late responses',async()=>{

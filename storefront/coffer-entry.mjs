@@ -1,13 +1,13 @@
 import {Connection,Transaction,VersionedTransaction} from '@solana/web3.js';
 import {Buffer} from 'buffer';
 import {resolveDesk,marketFilters,createRequestGate} from './coffer-regions.mjs';
-const $=id=>document.getElementById(id),rpc=new Connection('https://api.mainnet-beta.solana.com','finalized'),key='coffer-pending-v1';let wallet,order,eligible=false,busy=false;
+const $=id=>document.getElementById(id),rpc=new Connection('https://api.mainnet-beta.solana.com','finalized'),key='coffer-pending-v1';let wallet,order,eligible=false,busy=false,predictionConfigured=null;
 async function api(op,b={},post=false){const r=await fetch('/api/jupiter?'+new URLSearchParams({op,...(!post?b:{})}),post?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}:{});const j=await r.json();if(!r.ok)throw Error(j.error||'Unavailable');return j;}
 async function network(){if(await rpc.getGenesisHash()!=='5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d')throw Error('Wrong chain');}
 const receipt=s=>$('receipt').textContent=s;
 const node=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n;};
 $('connect').onclick=async()=>{try{const p=window.coffer?.solana||window.phantom?.solana;if(!p?.signTransaction)throw Error('Coffer or Phantom required');const r=await p.connect();await network();wallet={p,address:r.publicKey.toString()};$('wallet').textContent=wallet.address;order=null;$('sign').disabled=true;}catch(e){receipt(e.message);}};
-async function stats(){const asset=$('asset').value;try{const r=await api('stats',{asset});if($('asset').value===asset)$('price').textContent='Jupiter reported price: $'+r.data.price+' · '+new Date(r.observedAt).toLocaleTimeString();}catch(e){$('price').textContent=e.message;}}
+async function stats(){const asset=$('asset').value;try{const r=await api('stats',{asset});if($('asset').value===asset){const value=Number(r.data?.price);$('price').textContent=Number.isFinite(value)&&value>0?'Jupiter reported price: '+new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:4}).format(value)+' · '+new Date(r.observedAt).toLocaleTimeString():'Jupiter did not return a price.';}}catch{if($('asset').value===asset)$('price').textContent='Jupiter Perps price is unavailable right now.';}}
 $('asset').onchange=stats;
 const cents=x=>Number.isFinite(Number(x))&&x!==null&&x!==undefined&&Number(x)>=0&&Number(x)<=1000000?(Number(x)/10000).toFixed(1)+'¢':'—';
 const eventRequests=createRequestGate();
@@ -27,14 +27,27 @@ function renderRegionalDesk(){
   });
   $('region-topics').replaceChildren(...buttons);
 }
-regionalSelect.onchange=renderRegionalDesk;
-languageSelect.onchange=renderRegionalDesk;
+function updateDiscoveryView(){
+  const previous=desk;
+  if(previous?.topics.includes(userSearch.value))userSearch.value='';
+  renderRegionalDesk();
+  if(typeof history!=='undefined'){
+    const url=new URL(location.href);
+    url.searchParams.set('desk',desk.id);
+    if(languageSelect.value==='auto')url.searchParams.delete('lang');else url.searchParams.set('lang',desk.lang);
+    history.replaceState(null,'',url);
+  }
+  void events();
+}
+regionalSelect.onchange=updateDiscoveryView;
+languageSelect.onchange=updateDiscoveryView;
 renderRegionalDesk();
 async function events(){
   const id=eventRequests.next();
   const b=marketFilters(Object.fromEntries(new FormData($('search'))));
   const selected=desk;
   $('events').replaceChildren();
+  if(predictionConfigured===false){$('events-status').lang='en';$('events-status').textContent='Jupiter Predict data is not configured on this deployment.';return;}
   $('events-status').textContent='Jupiter Predict…';
   try{
     const r=await api('events',b);
@@ -48,8 +61,9 @@ async function events(){
       for(const m of (e.markets||[]).slice(0,10)){
         const row=node('div','');row.append(node('p',m.title||m.marketId));
         for(const side of ['yes','no']){
-          const btn=node('button',side.toUpperCase()+' '+cents(m.pricing?.[side==='yes'?'buyYesPriceUsd':'buyNoPriceUsd']));
-          btn.type='button';btn.disabled=m.tradable!==true||m.status!=='open';
+          const label=side.toUpperCase()+' '+cents(m.pricing?.[side==='yes'?'buyYesPriceUsd':'buyNoPriceUsd']);
+          if(!eligible){row.append(node('span',label));continue;}
+          const btn=node('button',label);btn.type='button';btn.disabled=m.tradable!==true||m.status!=='open';
           btn.onclick=()=>{$('market').value=m.marketId;$('side').value=side;};row.append(btn);
         }
         card.append(row);
@@ -76,5 +90,6 @@ localStorage.setItem(key,JSON.stringify({signature:r.signature||signature,wallet
 async function reconcile(){const raw=localStorage.getItem(key);if(!raw){receipt('No pending local transaction');return;}const p=JSON.parse(raw);if(!p.signature){receipt('Submission unknown; review wallet and venue history. No replacement is safe automatically.');return;}await network();const s=(await rpc.getSignatureStatuses([p.signature],{searchTransactionHistory:true})).value[0];$('explorer').href='https://explorer.solana.com/tx/'+encodeURIComponent(p.signature);$('explorer').hidden=false;receipt((s?.confirmationStatus==='finalized'?(s.err?'Finalized failure':'Finalized transaction; check venue fill'):'Pending / unresolved')+' · '+p.signature);if(s?.confirmationStatus==='finalized')localStorage.removeItem(key);}
 $('check').onclick=()=>reconcile().catch(e=>receipt(e.message));
 for(const [id,op,out] of [['positions','positions','perp-positions'],['prediction-positions','predict-positions','predict-positions']])$(id).onclick=async()=>{try{if(!wallet)throw Error('Connect wallet');$(out).textContent=JSON.stringify(await api(op,{wallet:wallet.address}),null,2);}catch(e){$(out).textContent=e.message;}};
-try{const c=await api('config');eligible=c.eligible;$('eligibility').textContent=eligible?'Provider-approved region; venue checks apply.':'Read-only: provider approval or jurisdiction eligibility unavailable.';}catch(e){$('eligibility').textContent=e.message;}
+try{const c=await api('config');eligible=c.eligible===true;$('eligibility').textContent=eligible?'Provider-approved region; venue checks apply.':'Read-only: order entry is not enabled for this connection.';predictionConfigured=c.predictionConfigured!==false;}catch{$('eligibility').textContent='Read-only: trading access could not be verified.';}
+$('perps-controls').disabled=!eligible;$('predict-controls').disabled=!eligible;
 void stats();void events();

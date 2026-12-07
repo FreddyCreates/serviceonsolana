@@ -1,5 +1,6 @@
 import {Connection,Transaction,VersionedTransaction} from '@solana/web3.js';
 import {Buffer} from 'buffer';
+import {resolveDesk,marketFilters,createRequestGate} from './coffer-regions.mjs';
 const $=id=>document.getElementById(id),rpc=new Connection('https://api.mainnet-beta.solana.com','finalized'),key='coffer-pending-v1';let wallet,order,eligible=false,busy=false;
 async function api(op,b={},post=false){const r=await fetch('/api/jupiter?'+new URLSearchParams({op,...(!post?b:{})}),post?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}:{});const j=await r.json();if(!r.ok)throw Error(j.error||'Unavailable');return j;}
 async function network(){if(await rpc.getGenesisHash()!=='5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d')throw Error('Wrong chain');}
@@ -9,7 +10,59 @@ $('connect').onclick=async()=>{try{const p=window.coffer?.solana||window.phantom
 async function stats(){const asset=$('asset').value;try{const r=await api('stats',{asset});if($('asset').value===asset)$('price').textContent='Jupiter reported price: $'+r.data.price+' · '+new Date(r.observedAt).toLocaleTimeString();}catch(e){$('price').textContent=e.message;}}
 $('asset').onchange=stats;
 const cents=x=>Number.isFinite(Number(x))&&x!==null&&x!==undefined&&Number(x)>=0&&Number(x)<=1000000?(Number(x)/10000).toFixed(1)+'¢':'—';
-async function events(){const b=Object.fromEntries(new FormData($('search')));$('events').replaceChildren();try{const r=await api('events',b);$('events-status').textContent='Jupiter snapshot '+new Date(r.observedAt).toLocaleTimeString();for(const e of r.events){const card=node('article','');card.append(node('h3',e.metadata?.title||e.eventId),node('p','USD volume: '+(e.volumeUsd??'Unavailable')));for(const m of (e.markets||[]).slice(0,10)){const row=node('div','');row.append(node('p',m.title||m.marketId));for(const side of ['yes','no']){const btn=node('button',side.toUpperCase()+' '+cents(m.pricing?.[side==='yes'?'buyYesPriceUsd':'buyNoPriceUsd']));btn.disabled=m.tradable!==true||m.status!=='open';btn.onclick=()=>{$('market').value=m.marketId;$('side').value=side;};row.append(btn);}card.append(row);}$('events').append(card);}if(!r.events.length)$('events-status').textContent+=' · No events';}catch(e){$('events-status').textContent=e.message;}}
+const eventRequests=createRequestGate();
+const userSearch=$('market-query'), regionalSelect=$('region'), languageSelect=$('region-language');
+const browse=new URLSearchParams(location.search), deskRequest=browse.get('desk'), languageRequest=browse.get('lang');
+regionalSelect.value=resolveDesk(deskRequest??'us').id;
+if(['en','es','pt'].includes(languageRequest))languageSelect.value=languageRequest;
+let desk;
+function renderRegionalDesk(){
+  desk=resolveDesk(regionalSelect.value,languageSelect.value);
+  $('regional-desk').lang=desk.lang;
+  for(const [id,k] of [['regional-title','title'],['regional-description','description'],['region-label','region'],['language-label','language'],['region-topics-label','topics'],['region-notice','notice']])$(id).textContent=desk.copy[k];
+  const buttons=desk.topics.map(topic=>{
+    const b=node('button',topic);b.type='button';
+    b.onclick=()=>{userSearch.value=topic;void events();};
+    return b;
+  });
+  $('region-topics').replaceChildren(...buttons);
+}
+regionalSelect.onchange=renderRegionalDesk;
+languageSelect.onchange=renderRegionalDesk;
+renderRegionalDesk();
+async function events(){
+  const id=eventRequests.next();
+  const b=marketFilters(Object.fromEntries(new FormData($('search'))));
+  const selected=desk;
+  $('events').replaceChildren();
+  $('events-status').textContent='Jupiter Predict…';
+  try{
+    const r=await api('events',b);
+    if(!eventRequests.current(id))return;
+    $('events-status').lang=selected.lang;
+    const stamp=new Date(r.observedAt).toLocaleTimeString(selected.locale);
+    $('events-status').textContent='Jupiter Predict · '+stamp+(b.query?' · '+selected.copy.searched+' '+b.query:'');
+    for(const e of r.events){
+      const card=node('article','');
+      card.append(node('h3',e.metadata?.title||e.eventId),node('p','USD volume: '+(e.volumeUsd??'—')));
+      for(const m of (e.markets||[]).slice(0,10)){
+        const row=node('div','');row.append(node('p',m.title||m.marketId));
+        for(const side of ['yes','no']){
+          const btn=node('button',side.toUpperCase()+' '+cents(m.pricing?.[side==='yes'?'buyYesPriceUsd':'buyNoPriceUsd']));
+          btn.type='button';btn.disabled=m.tradable!==true||m.status!=='open';
+          btn.onclick=()=>{$('market').value=m.marketId;$('side').value=side;};row.append(btn);
+        }
+        card.append(row);
+      }
+      $('events').append(card);
+    }
+    if(!r.events.length)$('events-status').textContent+=' · '+selected.copy.empty;
+  }catch{
+    if(!eventRequests.current(id))return;
+    $('events-status').lang=selected.lang;
+    $('events-status').textContent=selected.copy.unavailable;
+  }
+}
 $('search').onsubmit=e=>{e.preventDefault();void events();};
 function micro(s){if(!/^\d{1,4}(\.\d{1,2})?$/.test(s))throw Error('Invalid amount');const [a,b='']=s.split('.');return (BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'))).toString();}
 for(const kind of ['perps','predict'])$(kind).onsubmit=async e=>{e.preventDefault();order=null;$('sign').disabled=true;try{if(!wallet||!eligible)throw Error('Wallet or provider eligibility unavailable');if(localStorage.getItem(key))throw Error('Reconcile pending order first');const d=Object.fromEntries(new FormData(e.target));const r=await api('prepare',{...d,kind,wallet:wallet.address,amount:micro(d.usd)},true);order={...r,wallet:wallet.address};$('quote').textContent=JSON.stringify({intent:d,quote:r.quote,metadata:r.metadata},null,2);$('sign').disabled=false;}catch(e){receipt(e.message);}};

@@ -13,7 +13,8 @@
     "start:portable": "node runtime/portable-server.mjs",
     "start:storefront": "node storefront/server.mjs",
     "start:legacy": "node runtime/server.mjs",
-    "build:browser": "esbuild storefront/path-wallet-entry.mjs --bundle --platform=browser --format=esm --outfile=storefront/path-wallet.bundle.js"
+    "build:browser": "esbuild storefront/path-wallet-entry.mjs --bundle --platform=browser --format=esm --outfile=storefront/path-wallet.bundle.js",
+    "build:vercel": "node scripts/build-vercel.mjs"
   },
   "dependencies": {
     "@solana/web3.js": "1.98.4",

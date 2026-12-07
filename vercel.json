@@ -14,6 +14,22 @@
     {
       "source": "/paths",
       "destination": "/paths.html"
+    },
+    {
+      "source": "/api/trading/:op",
+      "destination": "/api/legacy?op=:op"
+    },
+    {
+      "source": "/api/catalog",
+      "destination": "/api/legacy?op=catalog"
+    },
+    {
+      "source": "/api/tools/:id/run",
+      "destination": "/api/legacy?op=tool&id=:id"
+    },
+    {
+      "source": "/api/paid-services",
+      "destination": "/api/legacy?op=paid-services"
     }
   ],
   "headers": [

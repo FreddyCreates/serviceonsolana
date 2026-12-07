@@ -1,0 +1,8 @@
+import {catalog,runTool} from '../storefront/tools.mjs';
+import {perpBook,predictions,reviewCopy} from '../trading/markets.mjs';
+import {evaluatePath,poolPreview,planPerpPath} from '../trading/path-market.mjs';
+import {readPathMarkets} from '../trading/path-chain.mjs';
+export default async function handler(req,res){res.setHeader('Cache-Control','no-store');try{const op=req.query.op,b=typeof req.body==='string'?JSON.parse(req.body):req.body||{};if(JSON.stringify(b).length>16384)return res.status(413).json({error:'Too large'});
+ if(req.method==='GET'){switch(op){case 'catalog':return res.json({services:catalog,mode:'free',walletRequired:false});case 'config':return res.json({socialEnabled:false,domain:null});case 'path-markets':return res.json(await readPathMarkets({program:process.env.PATH_PROGRAM_ID,rpc:process.env.PATH_RPC_URL}));case 'perps':return res.json(await perpBook(req.query.symbol));case 'predictions':return res.json(await predictions({apiKey:process.env.JUPITER_API_KEY}));case 'feed':case 'paid-services':return res.status(503).json({error:'Durable social or paid runtime not configured on this host'});}}
+ if(req.method==='POST'){switch(op){case 'tool':return res.json({result:runTool(req.query.id,b)});case 'path':return res.json(evaluatePath(b));case 'path-pool':return res.json(poolPreview(b));case 'perp-path':return res.json(planPerpPath(b));case 'review':return res.json(reviewCopy(b));case 'ideas':return res.status(503).json({error:'Durable social storage not configured'});}}
+ return res.status(404).json({error:'Unknown operation'});}catch{return res.status(503).json({error:'Requested service unavailable or invalid input'});}}

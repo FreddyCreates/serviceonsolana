@@ -33,6 +33,7 @@ for(const path of ['Anchor.toml','programs/service_stake/src/lib.rs']){
 NODE
 mkdir -p target/deploy evidence
 install -m 600 "$SERVICE_PROGRAM_KEYPAIR" target/deploy/service_stake-keypair.json
+npm install --no-audit --no-fund
 npm run build:wasm
 npm test
 npm --prefix client install
@@ -41,5 +42,6 @@ node --input-type=module -e 'import fs from "node:fs";if(JSON.parse(fs.readFileS
 # Use explicit cluster and explicit signer; retain raw deployment evidence privately.
 solana --url "$ANCHOR_PROVIDER_URL" --keypair "$ANCHOR_WALLET" program deploy target/deploy/service_stake.so --program-id "$SERVICE_PROGRAM_KEYPAIR" --output json > evidence/deployment.json
 solana --url "$ANCHOR_PROVIDER_URL" program show "$PROGRAM_ID" --output json > evidence/program.json
-echo "Devnet deployment command completed: $PROGRAM_ID"
+node scripts/verify-devnet.mjs
+echo "Finalized devnet deployment verified: $PROGRAM_ID"
 echo 'Run DEVNET_CERTIFY=YES node client/certify-devnet.mjs to verify end-to-end behavior.'

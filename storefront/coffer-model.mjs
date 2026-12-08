@@ -1,0 +1,8 @@
+export function numeric(value){if(typeof value!=='number'&&typeof value!=='string'||String(value).trim()===''||! /^-?\d+(\.\d+)?$/.test(String(value)))return null;const n=Number(value);return Number.isFinite(n)?n:null;}
+export function marketSnapshot(data,at){const price=numeric(data?.price);if(price===null||price<=0||!Number.isSafeInteger(at)||at<=0)throw Error('Invalid provider snapshot');return {price,at,high:numeric(data.priceHigh24H),low:numeric(data.priceLow24H),volume:numeric(data.volume),change:numeric(data.priceChange24H)};}
+export function appendSample(samples,sample){if(samples.length&&sample.at<=samples.at(-1).at)return samples;return [...samples,sample].slice(-120);}
+export const money=n=>n===null||!Number.isFinite(n)?'—':n.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2});
+export const microMoney=x=>{const n=numeric(x);return money(n===null?null:n/1e6);};
+export function formatCents(x){const n=numeric(x);return n===null||n<0||n>1000000?'—':(n/10000).toFixed(1)+'¢';}
+export function positionView(p){if(!['SOL','BTC','ETH'].includes(p?.asset)||!['long','short'].includes(p.side))return null;return {asset:p.asset,side:p.side,leverage:numeric(p.leverage),size:microMoney(p.sizeUsd),collateral:microMoney(p.collateralUsd),entry:microMoney(p.entryPriceUsd),mark:microMoney(p.markPriceUsd),liquidation:microMoney(p.liquidationPriceUsd),pnl:microMoney(p.pnlAfterFeesUsd),pnlRaw:numeric(p.pnlAfterFeesUsd)};}
+export function exposure(amount,leverage){const a=numeric(amount),l=numeric(leverage);return a!==null&&a>=5&&a<=1000&&[2,5,10].includes(l)?money(a*l):'—';}

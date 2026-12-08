@@ -19,11 +19,11 @@ function data(account,program,type,length) {
   if (bytes.length !== length || !bytes.subarray(0,8).equals(sha('account:'+type).subarray(0,8))) throw Error('Wrong account schema');
   return bytes;
 }
-export function verify({accounts,program,service,digest,request}) {
+export function verify({accounts,program,service,digest,request,requestCommitment=commitment}) {
   const s = data(accounts[0],program,'Service',163);
   const r = data(accounts[1],program,'Receipt',120);
   if (!s.subarray(40,72).equals(digest) || base58(r.subarray(8,40)) !== service ||
-      !r.subarray(72,104).equals(commitment(request)) ||
+      !r.subarray(72,104).equals(requestCommitment(request)) ||
       r.readBigUInt64LE(104) !== s.readBigUInt64LE(72)) throw Error('Receipt does not authorize this release and input');
   return {payer:base58(r.subarray(40,72)),lamports:r.readBigUInt64LE(104).toString(),slot:r.readBigUInt64LE(112).toString()};
 }

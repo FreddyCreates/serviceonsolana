@@ -1,0 +1,66 @@
+{
+  "framework": null,
+  "buildCommand": "npm run build:vercel",
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/trade",
+      "destination": "/coffer.html"
+    },
+    {
+      "source": "/social",
+      "destination": "/social.html"
+    },
+    {
+      "source": "/paths",
+      "destination": "/paths.html"
+    },
+    {
+      "source": "/api/trading/:op",
+      "destination": "/api/legacy?op=:op"
+    },
+    {
+      "source": "/api/catalog",
+      "destination": "/api/legacy?op=catalog"
+    },
+    {
+      "source": "/api/tools/:id/run",
+      "destination": "/api/legacy?op=tool&id=:id"
+    },
+    {
+      "source": "/api/paid-services",
+      "destination": "/api/legacy?op=paid-services"
+    },
+    {
+      "source": "/services",
+      "destination": "/services.html"
+    },
+    {
+      "source": "/wallet",
+      "destination": "/wallet.html"
+    },
+    {
+      "source": "/arena",
+      "destination": "/arena.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.mainnet-beta.solana.com wss://api.mainnet-beta.solana.com https://api.devnet.solana.com wss://api.devnet.solana.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        }
+      ]
+    }
+  ]
+}

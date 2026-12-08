@@ -1,0 +1,8 @@
+# Shared wallet workspace
+
+The eight account types share an owner-side wallet identity. WalletRegistry independently pins a local vault address; provision defaults to attach and explicit create cannot replace a missing vault when a binding exists. Recovery checks the backup address before restoring. Keep both directories and encrypted backups independently durable; loss of both records cannot be distinguished from a new install.
+
+Browser /wallet uses an existing external signer (Coffer-compatible injection, Phantom or Solflare), local public address pin, downloadable public identity manifest (NOT key recovery), finalized SOL and native USDC balances and recent finalized signatures. Native SOL and USDC send build checked owner-signed instructions, simulate and journal before broadcast. USDC sends use the canonical ATA; other accounts count in total but are not swept. Wallet key recovery remains the external wallet's responsibility. Web Locks serialize same-origin wallet and trading writes; trading also requires the pinned identity. This does not synchronize across devices. No automatic replacement of unknown transfers. No browser native key generation. No bank account or card is created. Fiat checkout, EVM, cross-device secure synchronization, trading/agent delegation, team treasury and full transaction indexing remain separate release gates. No audit or network transfer verified. Public RPC may be rate-limited. No secrets in Vercel.
+
+Build npm install && npm run build:vercel; tests npm test. Reference https://solana.com/developers/docs/tokens/basics/transfer-tokens.
+The trading workspace requires first pinning the wallet at /wallet. Read-only market discovery remains accessible without pinning.

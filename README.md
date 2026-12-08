@@ -67,3 +67,43 @@ GET /manifest exposes the release details. POST the JSON from the successful pay
 | Multi-service ecosystem | PARTIAL | Separate accounts per creator and module digest. The host currently serves the cartons ABI. Discovery, arbitrary module sandboxing, resilient artifact storage and multi-service composition are future work. |
 
 Official event: https://hackathons.solana.com/hackathons/perps-and-prediction-markets
+
+## Portable release host (v1)
+
+The existing carton endpoint remains supported. The portable host adds multiple reviewed WASM releases, independent receipt-bound invocation and a generic signing CLI. See [protocol and runbook](docs/portable-runtime.md). Source implementation is PARTIAL pending test and devnet certification; local configuration is not a verified decentralized registry.
+
+## Devnet deployment and certification
+
+Use [the devnet release runbook](docs/devnet-release.md) to compile, deploy with a persistent program keypair and execute an end-to-end test with distinct signers. The new runner refuses non-devnet genesis hashes and records finalized signatures and slots. No actual deployment is claimed until the commands succeed.
+
+## Free service workspace
+
+Run `npm run start:storefront` (Node 22), then open the local port 8080. Five free APIs work without a wallet. Discover tools, run them, view request examples, and prepare a downloadable WASM release draft. Optional `PAID_RUNTIME_URL` connects read-only configured service discovery. See [storefront guide](docs/storefront.md). The public storefront is not yet deployed and does not submit payments.
+
+## Persistent wallet SDK
+
+See [wallet platform](docs/wallet-platform.md) for the owner-side encrypted wallet provisioning, backup/restore, balance, history and native SOL transfer CLI. Wallet keys live outside runtime lifecycles. Mainnet-compatible source is PARTIAL and not certified for customer funds; banking and trading integrations are not live.
+
+## Call for Wallets gateway
+
+See [funding and trading gateway](docs/call-for-wallets.md) for Transak sessions, Jupiter market reads and the owner-authorized pm-AMM devnet swap runner. These are source implementations pending provider/network certification. No real-fund or sponsor traction claims.
+
+## Social trading desk
+
+Open `/trade` on the storefront. Read venue books and prediction events, sign public ideas with Phantom, follow traders locally and review independent exposure limits. See [social trading guide](docs/social-trading.md). No browser orders or verified performance leaderboard yet.
+
+## Path markets
+
+Open `/paths` for the nine-outcome trajectory and three-outcome sampled barrier scenario workbench. Anchor source adds finite-expiry collateral pools and deterministic settlement; see [path markets](docs/path-markets.md). Devnet deployment and validator tests are unverified; perp path plans do not execute orders.
+
+## Oracle path markets and finalized registry
+
+Pyth SOL/USD modes and a finalized devnet registry are added in source. See [oracle release](docs/oracle-path-release.md) for verified-account conditions, keeper requirements and remaining certification.
+
+## Hackathon app deployment
+
+The Dockerfile installs pinned direct dependencies, builds the browser wallet bundle, runs JS tests and serves the storefront by default. `npm start` now starts the storefront; `npm run start:legacy` retains the original HTTP WASM service. `/paths` supports browser-signed devnet stake/finalize/claim with Phantom, pinned devnet RPC, verified registry, message integrity check and a local pre-broadcast signature journal. No browser actions without a deployed PATH_PROGRAM_ID. Browser bundle and deployment are not yet certified. Missing local storage fails closed. Cross-tab concurrent operations and cross-device journal recovery remain outstanding.
+
+## Coffer — Markets in motion
+
+The Vercel entry now opens the mainnet-oriented animated terminal; `/services` preserves the free service catalog, `/social` and `/paths` preserve their workspaces. Real provider session samples, JLP AUM, wallet balance and position cards replace decorative financial data. See [submission and evidence pack](docs/hackathon-submission.md). Financial writes remain gated; no network trade is certified by a UI build.

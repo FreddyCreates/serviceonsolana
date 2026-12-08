@@ -4,3 +4,7 @@ node_modules/
 test-ledger/
 .env
 *-keypair.json
+
+evidence/
+
+storefront/path-wallet.bundle.js

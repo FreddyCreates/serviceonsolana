@@ -30,6 +30,7 @@ jobs:
           npm run build:wasm
           npm test
           npm --prefix client install --no-audit --no-fund
+          bash scripts/resolve-sbf-lock.sh
           anchor build
           test -s target/deploy/service_stake.so
           sha256sum target/deploy/service_stake.so
@@ -39,6 +40,7 @@ jobs:
           path: |
             target/deploy/service_stake.so
             target/idl/service_stake.json
+            Cargo.lock
           if-no-files-found: error
   deploy:
     needs: build

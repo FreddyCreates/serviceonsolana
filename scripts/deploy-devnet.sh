@@ -37,6 +37,7 @@ npm install --no-audit --no-fund
 npm run build:wasm
 npm test
 npm --prefix client install
+bash scripts/resolve-sbf-lock.sh
 anchor build
 node --input-type=module -e 'import fs from "node:fs";if(JSON.parse(fs.readFileSync("target/idl/service_stake.json")).address!==process.env.PROGRAM_ID)throw Error("IDL address mismatch")'
 # Use explicit cluster and explicit signer; retain raw deployment evidence privately.

@@ -2,6 +2,7 @@
 name = "service_stake"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.79"
 [lib]
 crate-type = ["cdylib", "lib"]
 [features]
@@ -14,3 +15,6 @@ idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
 [dependencies]
 anchor-lang = { version = "=0.31.1", features = ["init-if-needed"] }
 anchor-spl = "=0.31.1"
+
+# Keep the Solana 2.1 SBF compiler compatible with the hashing dependency graph.
+blake3 = "=1.5.5"

@@ -38,6 +38,10 @@
     {
       "source": "/wallet",
       "destination": "/wallet.html"
+    },
+    {
+      "source": "/arena",
+      "destination": "/arena.html"
     }
   ],
   "headers": [

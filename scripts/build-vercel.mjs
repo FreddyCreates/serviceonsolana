@@ -1,7 +1,7 @@
 import {mkdirSync,copyFileSync} from 'node:fs';
 import {build} from 'esbuild';
 mkdirSync('public',{recursive:true});
-for(const n of ['index.html','app.js','style.css','trade.css','trade.js','paths.html','paths.js','coffer.html','coffer.css','wallet.html','arena.html'])copyFileSync('storefront/'+n,'public/'+n);
+for(const n of ['index.html','app.js','style.css','trade.css','trade.js','paths.html','paths.js','coffer.html','coffer.css','wallet.html','arena.html','workspace.css','workspace.js'])copyFileSync('storefront/'+n,'public/'+n);
 copyFileSync('storefront/trade.html','public/social.html');
 copyFileSync('storefront/index.html','public/services.html');
 copyFileSync('storefront/coffer.html','public/index.html');

@@ -1,0 +1,110 @@
+name: Solana devnet lifecycle certification
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: Type CERTIFY_DEVNET_ONLY to authorize test SOL transactions
+        required: true
+        type: string
+      run_id:
+        description: Stable 32 lowercase hex characters; reuse on recovery
+        required: true
+        type: string
+      start_unix:
+        description: Fixed Unix seconds at start; reuse on recovery
+        required: true
+        type: string
+      start_slot:
+        description: Finalized slot before any run transactions; reuse on recovery
+        required: true
+        type: string
+      release_run:
+        description: Successful devnet release workflow run ID
+        required: true
+        type: string
+      program:
+        description: Approved deployed program address
+        required: true
+        type: string
+      wallet:
+        description: Approved dedicated devnet-only certification wallet address
+        required: true
+        type: string
+      idl_sha256:
+        description: Approved SHA256 of deployed IDL bytes
+        required: true
+        type: string
+      programdata_sha256:
+        description: Approved SHA256 of entire finalized ProgramData account bytes
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: service-stake-devnet
+  cancel-in-progress: false
+jobs:
+  certify:
+    if: github.ref == 'refs/heads/main' && inputs.authorization == 'CERTIFY_DEVNET_ONLY'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    environment: solana-devnet-certification
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Offline tests and dependencies
+        run: |
+          node --test tests/lifecycle-recovery.test.mjs
+          npm --prefix client install --no-audit --no-fund
+      - name: Obtain public deployment evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN: ${{ inputs.release_run }}
+          CERT_PROGRAM: ${{ inputs.program }}
+          CERT_IDL_SHA256: ${{ inputs.idl_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN" > "$RUNNER_TEMP/release-run.json"
+          node --input-type=module -e 'import fs from "node:fs";const r=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/release-run.json"));if(r.path!==".github/workflows/devnet-release.yml"||r.head_branch!=="main"||r.event!=="workflow_dispatch"||r.conclusion!=="success")throw Error("Not a successful main deployment run")'
+          gh run download "$RELEASE_RUN" --repo "$GITHUB_REPOSITORY" --name verified-devnet-public-evidence --dir "$RUNNER_TEMP/deployment-proof"
+          mkdir -p target/idl
+          cp "$RUNNER_TEMP/deployment-proof/target/idl/service_stake.json" target/idl/service_stake.json
+          node --input-type=module -e 'import fs from "node:fs";import {createHash} from "node:crypto";const e=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/deployment-proof/evidence/verified-devnet.json"));const b=fs.readFileSync("target/idl/service_stake.json");if(e.network!=="devnet"||e.program!==process.env.CERT_PROGRAM||JSON.parse(b).address!==e.program||createHash("sha256").update(b).digest("hex")!==process.env.CERT_IDL_SHA256||! /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(e.signature))throw Error("Deployment artifact identity mismatch");fs.appendFileSync(process.env.GITHUB_ENV,"CERT_DEPLOY_SIGNATURE="+e.signature+"\n")'
+      - name: Authorized lifecycle only
+        env:
+          DEVNET_CERTIFY: 'YES'
+          CERT_AUTHORIZE: ${{ inputs.authorization }}
+          CERT_RUN_ID: ${{ inputs.run_id }}
+          CERT_START_UNIX: ${{ inputs.start_unix }}
+          CERT_START_SLOT: ${{ inputs.start_slot }}
+          CERT_PROGRAM: ${{ inputs.program }}
+          CERT_WALLET: ${{ inputs.wallet }}
+          CERT_IDL_SHA256: ${{ inputs.idl_sha256 }}
+          CERT_PROGRAMDATA_SHA256: ${{ inputs.programdata_sha256 }}
+          ANCHOR_PROVIDER_URL: https://api.devnet.solana.com
+          WALLET_JSON: ${{ secrets.DEVNET_CERTIFICATION_WALLET_JSON }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$WALLET_JSON"
+          keys=$(mktemp -d "$RUNNER_TEMP/cert-keys.XXXXXX")
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s' "$WALLET_JSON" > "$keys/wallet.json"
+          unset WALLET_JSON
+          export ANCHOR_WALLET="$keys/wallet.json"
+          node client/certify-devnet.mjs
+      - name: Upload public evidence, including partial runs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lifecycle-public-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/certification-*.jsonl
+            evidence/artifact-*.wasm
+          if-no-files-found: ignore

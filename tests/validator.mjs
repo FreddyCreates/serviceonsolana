@@ -29,3 +29,5 @@ assert.throws(()=>run('settle',service));
 console.log('Local validator verified service',service,'receipt',paid.signature);
 
 await import('./artifact-registry.validator.mjs');
+
+await import('./compute-fabric.validator.mjs');

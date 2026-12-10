@@ -8,6 +8,35 @@ declare_id!("5VyTFCQei51Tbuxd6x5wYbC1writ7pxDzMgbd6K1nARJ");
 pub mod service_stake {
     use super::*;
 
+
+    // Independent software identity and immutable version history. No market
+    // state or payment is required to publish (only ordinary account rent).
+    pub fn create_artifact_registry(ctx: Context<CreateArtifactRegistry>, namespace: [u8;32]) -> Result<()> {
+        require!(namespace != [0;32], ArtifactFault::InvalidDigest);
+        let r = &mut ctx.accounts.registry;
+        r.authority = ctx.accounts.authority.key();
+        r.namespace = namespace;
+        r.count = 0;
+        r.head = [0;32];
+        Ok(())
+    }
+
+    pub fn publish_artifact(ctx: Context<PublishArtifact>, version: u64, parent: [u8;32],
+        artifact: [u8;32], manifest: [u8;32]) -> Result<()> {
+        let r = &mut ctx.accounts.registry;
+        validate_artifact(r.count, r.head, version, parent, artifact, manifest)?;
+        let release = &mut ctx.accounts.release;
+        release.registry = r.key();
+        release.version = version;
+        release.parent = parent;
+        release.artifact = artifact;
+        release.manifest = manifest;
+        release.slot = Clock::get()?.slot;
+        r.count = version;
+        r.head = artifact;
+        Ok(())
+    }
+
     // Finite-expiry, fully collateralized path pools. This is not a perpetual futures contract.
     pub fn create_path(ctx:Context<CreatePath>, market_id:[u8;32], spec_hash:[u8;32], mode:u8,
         start:i64, interval:i64, band_bps:u16, lower:u64, upper:u64, attestor:Pubkey)->Result<()> {
@@ -433,5 +462,79 @@ mod pyth_path_tests{
         d[101..109].copy_from_slice(&1000i64.to_le_bytes());
         assert!(decode_pyth(&d,&SOL_USD_FEED,1000,1002).is_err());
         d[40]=0;assert!(decode_pyth(&d,&SOL_USD_FEED,1000,1002).is_err());
+    }
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct ArtifactRegistry {
+    pub authority: Pubkey,
+    pub namespace: [u8;32],
+    pub count: u64,
+    pub head: [u8;32],
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct ArtifactRelease {
+    pub registry: Pubkey,
+    pub version: u64,
+    pub parent: [u8;32],
+    pub artifact: [u8;32],
+    pub manifest: [u8;32],
+    pub slot: u64,
+}
+
+#[derive(Accounts)]
+#[instruction(namespace: [u8;32])]
+pub struct CreateArtifactRegistry<'info> {
+    #[account(mut)] pub authority: Signer<'info>,
+    #[account(init, payer=authority, space=8+ArtifactRegistry::INIT_SPACE,
+        seeds=[b"artifact-registry",authority.key().as_ref(),namespace.as_ref()],bump)]
+    pub registry: Account<'info, ArtifactRegistry>,
+    pub system_program: Program<'info,System>,
+}
+
+#[derive(Accounts)]
+#[instruction(version: u64)]
+pub struct PublishArtifact<'info> {
+    #[account(mut)] pub authority: Signer<'info>,
+    #[account(mut, has_one=authority,
+        seeds=[b"artifact-registry",authority.key().as_ref(),registry.namespace.as_ref()],bump)]
+    pub registry: Account<'info, ArtifactRegistry>,
+    #[account(init, payer=authority, space=8+ArtifactRelease::INIT_SPACE,
+        seeds=[b"artifact-release",registry.key().as_ref(),&version.to_le_bytes()],bump)]
+    pub release: Account<'info, ArtifactRelease>,
+    pub system_program: Program<'info,System>,
+}
+
+#[error_code]
+pub enum ArtifactFault {
+    #[msg("Release version is not the next version")] Version,
+    #[msg("Parent is not the current registry head")] Parent,
+    #[msg("Invalid or unchanged artifact or manifest digest")] InvalidDigest,
+}
+
+fn validate_artifact(count:u64, head:[u8;32], version:u64, parent:[u8;32],
+    artifact:[u8;32], manifest:[u8;32]) -> Result<()> {
+    require!(count.checked_add(1)==Some(version), ArtifactFault::Version);
+    require!(parent==head, ArtifactFault::Parent);
+    require!(artifact != [0;32] && artifact != head && manifest != [0;32], ArtifactFault::InvalidDigest);
+    Ok(())
+}
+
+#[cfg(test)]
+mod artifact_tests {
+    use super::*;
+    #[test]
+    fn lineage_transition_guards() {
+        assert!(validate_artifact(0,[0;32],1,[0;32],[1;32],[2;32]).is_ok());
+        assert!(validate_artifact(1,[1;32],2,[1;32],[3;32],[2;32]).is_ok());
+        assert!(validate_artifact(1,[1;32],3,[1;32],[3;32],[2;32]).is_err());
+        assert!(validate_artifact(1,[1;32],2,[0;32],[3;32],[2;32]).is_err());
+        assert!(validate_artifact(1,[1;32],2,[1;32],[1;32],[2;32]).is_err());
+        assert!(validate_artifact(1,[1;32],2,[1;32],[0;32],[2;32]).is_err());
+        assert!(validate_artifact(1,[1;32],2,[1;32],[3;32],[0;32]).is_err());
+        assert!(validate_artifact(u64::MAX,[1;32],0,[1;32],[3;32],[2;32]).is_err());
     }
 }

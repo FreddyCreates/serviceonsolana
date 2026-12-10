@@ -27,3 +27,5 @@ run('fees',service);
 assert.throws(()=>run('claim',service));
 assert.throws(()=>run('settle',service));
 console.log('Local validator verified service',service,'receipt',paid.signature);
+
+await import('./artifact-registry.validator.mjs');

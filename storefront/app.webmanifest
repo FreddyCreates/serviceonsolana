@@ -1,0 +1,17 @@
+{
+  "name": "Coffer Financial Network",
+  "short_name": "Coffer",
+  "start_url": "/assets",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#090b10",
+  "icons": [
+    {
+      "src": "/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

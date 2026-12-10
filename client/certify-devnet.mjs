@@ -68,6 +68,10 @@ if(!history.length){
  assert.ok(await conn.getBalance(creator,'finalized')>=150_000_000,'Require 0.15 devnet SOL');
 }
 const memoProgram=new web3.PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
+const rejected=async (promise,pattern)=>assert.rejects(promise,error=>{
+ const logs=error.logs??error.simulationResponse?.logs??error.transactionLogs;
+ return Array.isArray(logs)&&logs.some(line=>pattern.test(line));
+});
 const absent=async key=>assert.equal(await conn.getAccountInfo(key,'finalized'),null,'Unexpected existing account');
 const state=()=>program.account.service.fetch(service,'finalized');
 const checkState=async fields=>{const s=await state();for(const [key,value] of Object.entries(fields))assert.deepEqual(Array.isArray(s[key])?s[key].map(String):String(s[key]),value,'Unexpected service '+key);};
@@ -140,7 +144,7 @@ async function paidCall(actor,delegated,args){
  // would not prove duplicate handling. Simulations are not transaction evidence.
  if(!delegated||await conn.getAccountInfo(budget,'finalized')){
   const fees=(await state()).fees.toString();
-  await assert.rejects(builder().signers([actor]).simulate());
+  await rejected(builder().signers([actor]).simulate(),/already in use|already initialized/i);
   await checkState({fees});
   log({kind:'simulation',label:'duplicate '+label,rejected:true});
  }
@@ -152,7 +156,7 @@ await absent(budget);
 const afterHash=sha('coffer-devnet-cert-v1:'+c.id+':after-revoke');
 const afterReceipt=pda('call',service,agent.publicKey,afterHash);
 await absent(afterReceipt);
-await assert.rejects(m.agentCall([...afterHash]).accountsPartial({agent:agent.publicKey,service,budget,receipt:afterReceipt}).signers([agent]).simulate());
+await rejected(m.agentCall([...afterHash]).accountsPartial({agent:agent.publicKey,service,budget,receipt:afterReceipt}).signers([agent]).simulate(),/AccountNotInitialized|account.*not initialized/i);
 await absent(afterReceipt);
 log({kind:'simulation',label:'new agent call after revoke',rejected:true,budget:budget.toBase58()});
 await tx('redeem',m.redeem().accountsPartial({owner:backer.publicKey,service,position}),[backer],async()=>{await checkState({fees:'1000',measured:'1000'});assert.equal((await program.account.position.fetch(position,'finalized')).paid.toString(),'0');});
@@ -166,7 +170,7 @@ await tx('settle-yes',m.settle().accountsPartial({owner:backer.publicKey,service
 const yes=await program.account.ticket.fetch(ticket(backer.publicKey),'finalized'),no=await program.account.ticket.fetch(ticket(payer.publicKey),'finalized');
 assert.deepEqual(yes.stake.map(String),['0','100']);assert.deepEqual(no.stake.map(String),['100','0']);
 assert.equal(yes.settled,true);assert.equal(no.settled,false);
-await assert.rejects(m.settle().accountsPartial({owner:payer.publicKey,service,ticket:ticket(payer.publicKey)}).signers([payer]).simulate());
+await rejected(m.settle().accountsPartial({owner:payer.publicKey,service,ticket:ticket(payer.publicKey)}).signers([payer]).simulate(),/Error Code: Empty|custom program error: 0x1771/i);
 assert.equal(index,STEPS.length);
 const finalSlot=await identity();
 log({kind:'certification',status:'DEVNET',completed:true,runId:c.id,service:service.toBase58(),program:c.program,settlement:'YES',finalSlot,steps:index});

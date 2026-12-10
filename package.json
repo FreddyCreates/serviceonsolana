@@ -22,6 +22,7 @@
     "esbuild": "0.25.12",
     "@solana/spl-token": "0.4.14",
     "@pm-amm/sdk": "0.2.0",
-    "@anchor-lang/core": "^1.0.0"
+    "@anchor-lang/core": "^1.0.0",
+    "lightweight-charts": "4.2.3"
   }
 }

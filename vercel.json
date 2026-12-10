@@ -42,6 +42,10 @@
     {
       "source": "/arena",
       "destination": "/arena.html"
+    },
+    {
+      "source": "/assets",
+      "destination": "/assets.html"
     }
   ],
   "headers": [

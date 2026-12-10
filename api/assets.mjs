@@ -1,0 +1,2 @@
+import {tokens,bars} from '../market/senda-market.mjs';
+export default async function handler(req,res){res.setHeader('Cache-Control','no-store');if(req.method!=='GET')return res.status(405).json({error:'Read only'});try{const q=req.query;if(q.op==='tokens')return res.json(await tokens({q:q.q||'',page:Number(q.page||0)}));if(q.op==='bars')return res.json(await bars({mint:q.mint,span:q.span||'15'}));return res.status(400).json({error:'Unknown asset operation'});}catch(e){return res.status(503).json({error:String(e.message).slice(0,150)});}}

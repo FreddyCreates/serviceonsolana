@@ -8,6 +8,120 @@ declare_id!("5VyTFCQei51Tbuxd6x5wYbC1writ7pxDzMgbd6K1nARJ");
 pub mod service_stake {
     use super::*;
 
+
+    // Independent software identity and immutable version history. No market
+    // state or payment is required to publish (only ordinary account rent).
+    pub fn create_artifact_registry(ctx: Context<CreateArtifactRegistry>, namespace: [u8;32]) -> Result<()> {
+        require!(namespace != [0;32], ArtifactFault::InvalidDigest);
+        let r = &mut ctx.accounts.registry;
+        r.authority = ctx.accounts.authority.key();
+        r.namespace = namespace;
+        r.count = 0;
+        r.head = [0;32];
+        Ok(())
+    }
+
+    pub fn publish_artifact(ctx: Context<PublishArtifact>, version: u64, parent: [u8;32],
+        artifact: [u8;32], manifest: [u8;32]) -> Result<()> {
+        let r = &mut ctx.accounts.registry;
+        validate_artifact(r.count, r.head, version, parent, artifact, manifest)?;
+        let release = &mut ctx.accounts.release;
+        release.registry = r.key();
+        release.version = version;
+        release.parent = parent;
+        release.artifact = artifact;
+        release.manifest = manifest;
+        release.slot = Clock::get()?.slot;
+        r.count = version;
+        r.head = artifact;
+        Ok(())
+    }
+
+
+    // Coffer Compute Fabric: immutable task graph, explicit independent
+    // reviewer, dependency-bound attestations. No escrow or automatic payout.
+    pub fn create_fabric(ctx:Context<CreateFabric>, nonce:[u8;32], deadline:i64) -> Result<()> {
+        let now=Clock::get()?.unix_timestamp;
+        require!(nonce != [0;32] && deadline>now && now.checked_add(604800).map(|t|deadline<=t).unwrap_or(false),FabricFault::Terms);
+        let f=&mut ctx.accounts.fabric;
+        f.authority=ctx.accounts.authority.key(); f.nonce=nonce; f.deadline=deadline;
+        f.count=0; f.accepted=0; f.state=0; f.plan=[0;32]; f.sealed_slot=0;
+        Ok(())
+    }
+    pub fn append_fabric_task(ctx:Context<AppendFabricTask>, index:u16, deps:[u16;2], input:[u8;32], worker:Pubkey, reviewer:Pubkey) -> Result<()> {
+        let f=&mut ctx.accounts.fabric;
+        fabric_active(f,0)?;
+        require!(index==f.count && index<64 && input != [0;32] && worker != Pubkey::default() && reviewer != Pubkey::default() && worker != reviewer,FabricFault::Terms);
+        validate_fabric_deps(index,deps)?;
+        let release=&ctx.accounts.release;
+        let t=&mut ctx.accounts.task;
+        t.fabric=f.key(); t.index=index; t.deps=deps; t.release=release.key();
+        t.artifact=release.artifact; t.input=input; t.worker=worker; t.reviewer=reviewer;
+        t.state=0; t.bound=[0;32]; t.result=[0;32]; t.submitted_slot=0; t.reviewed_slot=0;
+        f.plan=fabric_plan(&f.plan,index,deps,&t.artifact,&input,&worker,&reviewer);
+        f.count+=1;
+        Ok(())
+    }
+    pub fn seal_fabric(ctx:Context<ManageFabric>, count:u16, plan:[u8;32]) -> Result<()> {
+        let f=&mut ctx.accounts.fabric;
+        fabric_active(f,0)?;
+        require!(count>0 && count==f.count && plan==f.plan,FabricFault::Terms);
+        f.state=1; f.sealed_slot=Clock::get()?.slot;
+        Ok(())
+    }
+    pub fn submit_fabric_task(ctx:Context<SubmitFabricTask>, result:[u8;32], bound:[u8;32]) -> Result<()> {
+        let f=&ctx.accounts.fabric;
+        fabric_active(f,1)?;
+        let t=&mut ctx.accounts.task;
+        require!(t.state==0 && result != [0;32],FabricFault::Terms);
+        let mut outputs=[[0u8;32];2];
+        let dep_count=t.deps.iter().filter(|&&d|d!=u16::MAX).count();
+        require!(ctx.remaining_accounts.len()==dep_count,FabricFault::Dependency);
+        for (i,info) in ctx.remaining_accounts.iter().enumerate() {
+            let index=t.deps[i];
+            let (expected,_)=Pubkey::find_program_address(&[b"fabric-task",f.key().as_ref(),&index.to_le_bytes()],ctx.program_id);
+            require_keys_eq!(expected,info.key(),FabricFault::Dependency);
+            require_keys_eq!(*info.owner,*ctx.program_id,FabricFault::Dependency);
+            let bytes=info.try_borrow_data()?;
+            let parent=FabricTask::try_deserialize(&mut &bytes[..])?;
+            require!(parent.fabric==f.key() && parent.index==index && parent.state==2 && parent.result != [0;32],FabricFault::Dependency);
+            outputs[i]=parent.result;
+        }
+        let expected=fabric_input(t.index,&t.input,&outputs);
+        require!(bound==expected,FabricFault::Dependency);
+        t.bound=bound; t.result=result; t.state=1; t.submitted_slot=Clock::get()?.slot;
+        Ok(())
+    }
+    pub fn review_fabric_task(ctx:Context<ReviewFabricTask>, result:[u8;32], accept:bool) -> Result<()> {
+        let f=&mut ctx.accounts.fabric;
+        fabric_active(f,1)?;
+        let t=&mut ctx.accounts.task;
+        require!(t.state==1 && result==t.result,FabricFault::Terms);
+        t.reviewed_slot=Clock::get()?.slot;
+        if accept {
+            t.state=2;
+            f.accepted=f.accepted.checked_add(1).ok_or(FabricFault::Terms)?;
+            require!(f.accepted<=f.count,FabricFault::Terms);
+            if f.accepted==f.count {f.state=2;}
+        } else {
+            // Preserve the rejected result; fail the whole run atomically.
+            t.state=3; f.state=4;
+        }
+        Ok(())
+    }
+    pub fn cancel_fabric(ctx:Context<ManageFabric>) -> Result<()> {
+        let f=&mut ctx.accounts.fabric;
+        require!(f.state==0 || f.state==1,FabricFault::Terms);
+        f.state=3;
+        Ok(())
+    }
+    pub fn expire_fabric(ctx:Context<ExpireFabric>) -> Result<()> {
+        let f=&mut ctx.accounts.fabric;
+        require!((f.state==0 || f.state==1) && Clock::get()?.unix_timestamp>=f.deadline,FabricFault::Terms);
+        f.state=5;
+        Ok(())
+    }
+
     // Finite-expiry, fully collateralized path pools. This is not a perpetual futures contract.
     pub fn create_path(ctx:Context<CreatePath>, market_id:[u8;32], spec_hash:[u8;32], mode:u8,
         start:i64, interval:i64, band_bps:u16, lower:u64, upper:u64, attestor:Pubkey)->Result<()> {
@@ -433,5 +547,173 @@ mod pyth_path_tests{
         d[101..109].copy_from_slice(&1000i64.to_le_bytes());
         assert!(decode_pyth(&d,&SOL_USD_FEED,1000,1002).is_err());
         d[40]=0;assert!(decode_pyth(&d,&SOL_USD_FEED,1000,1002).is_err());
+    }
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct ArtifactRegistry {
+    pub authority: Pubkey,
+    pub namespace: [u8;32],
+    pub count: u64,
+    pub head: [u8;32],
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct ArtifactRelease {
+    pub registry: Pubkey,
+    pub version: u64,
+    pub parent: [u8;32],
+    pub artifact: [u8;32],
+    pub manifest: [u8;32],
+    pub slot: u64,
+}
+
+#[derive(Accounts)]
+#[instruction(namespace: [u8;32])]
+pub struct CreateArtifactRegistry<'info> {
+    #[account(mut)] pub authority: Signer<'info>,
+    #[account(init, payer=authority, space=8+ArtifactRegistry::INIT_SPACE,
+        seeds=[b"artifact-registry",authority.key().as_ref(),namespace.as_ref()],bump)]
+    pub registry: Account<'info, ArtifactRegistry>,
+    pub system_program: Program<'info,System>,
+}
+
+#[derive(Accounts)]
+#[instruction(version: u64)]
+pub struct PublishArtifact<'info> {
+    #[account(mut)] pub authority: Signer<'info>,
+    #[account(mut, has_one=authority,
+        seeds=[b"artifact-registry",authority.key().as_ref(),registry.namespace.as_ref()],bump)]
+    pub registry: Account<'info, ArtifactRegistry>,
+    #[account(init, payer=authority, space=8+ArtifactRelease::INIT_SPACE,
+        seeds=[b"artifact-release",registry.key().as_ref(),&version.to_le_bytes()],bump)]
+    pub release: Account<'info, ArtifactRelease>,
+    pub system_program: Program<'info,System>,
+}
+
+#[error_code]
+pub enum ArtifactFault {
+    #[msg("Release version is not the next version")] Version,
+    #[msg("Parent is not the current registry head")] Parent,
+    #[msg("Invalid or unchanged artifact or manifest digest")] InvalidDigest,
+}
+
+fn validate_artifact(count:u64, head:[u8;32], version:u64, parent:[u8;32],
+    artifact:[u8;32], manifest:[u8;32]) -> Result<()> {
+    require!(count.checked_add(1)==Some(version), ArtifactFault::Version);
+    require!(parent==head, ArtifactFault::Parent);
+    require!(artifact != [0;32] && artifact != head && manifest != [0;32], ArtifactFault::InvalidDigest);
+    Ok(())
+}
+
+#[cfg(test)]
+mod artifact_tests {
+    use super::*;
+    #[test]
+    fn lineage_transition_guards() {
+        assert!(validate_artifact(0,[0;32],1,[0;32],[1;32],[2;32]).is_ok());
+        assert!(validate_artifact(1,[1;32],2,[1;32],[3;32],[2;32]).is_ok());
+        assert!(validate_artifact(1,[1;32],3,[1;32],[3;32],[2;32]).is_err());
+        assert!(validate_artifact(1,[1;32],2,[0;32],[3;32],[2;32]).is_err());
+        assert!(validate_artifact(1,[1;32],2,[1;32],[1;32],[2;32]).is_err());
+        assert!(validate_artifact(1,[1;32],2,[1;32],[0;32],[2;32]).is_err());
+        assert!(validate_artifact(1,[1;32],2,[1;32],[3;32],[0;32]).is_err());
+        assert!(validate_artifact(u64::MAX,[1;32],0,[1;32],[3;32],[2;32]).is_err());
+    }
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct ComputeFabric {
+    pub authority:Pubkey, pub nonce:[u8;32], pub deadline:i64,
+    pub count:u16, pub accepted:u16, pub state:u8, pub plan:[u8;32], pub sealed_slot:u64
+}
+#[account]
+#[derive(InitSpace)]
+pub struct FabricTask {
+    pub fabric:Pubkey, pub index:u16, pub deps:[u16;2], pub release:Pubkey,
+    pub artifact:[u8;32], pub input:[u8;32], pub worker:Pubkey, pub reviewer:Pubkey,
+    pub state:u8, pub bound:[u8;32], pub result:[u8;32],
+    pub submitted_slot:u64, pub reviewed_slot:u64
+}
+#[derive(Accounts)]
+#[instruction(nonce:[u8;32])]
+pub struct CreateFabric<'info> {
+    #[account(mut)] pub authority:Signer<'info>,
+    #[account(init,payer=authority,space=8+ComputeFabric::INIT_SPACE,seeds=[b"compute-fabric",authority.key().as_ref(),nonce.as_ref()],bump)]
+    pub fabric:Account<'info,ComputeFabric>,
+    pub system_program:Program<'info,System>
+}
+#[derive(Accounts)]
+#[instruction(index:u16)]
+pub struct AppendFabricTask<'info> {
+    #[account(mut)] pub authority:Signer<'info>,
+    #[account(mut,has_one=authority,seeds=[b"compute-fabric",authority.key().as_ref(),fabric.nonce.as_ref()],bump)]
+    pub fabric:Account<'info,ComputeFabric>,
+    #[account(seeds=[b"artifact-release",release.registry.as_ref(),&release.version.to_le_bytes()],bump)]
+    pub release:Account<'info,ArtifactRelease>,
+    #[account(init,payer=authority,space=8+FabricTask::INIT_SPACE,seeds=[b"fabric-task",fabric.key().as_ref(),&index.to_le_bytes()],bump)]
+    pub task:Account<'info,FabricTask>,
+    pub system_program:Program<'info,System>
+}
+#[derive(Accounts)]
+pub struct ManageFabric<'info> {
+    pub authority:Signer<'info>,
+    #[account(mut,has_one=authority)] pub fabric:Account<'info,ComputeFabric>
+}
+#[derive(Accounts)]
+pub struct SubmitFabricTask<'info> {
+    pub worker:Signer<'info>,
+    pub fabric:Account<'info,ComputeFabric>,
+    #[account(mut,has_one=fabric,has_one=worker,seeds=[b"fabric-task",fabric.key().as_ref(),&task.index.to_le_bytes()],bump)]
+    pub task:Account<'info,FabricTask>
+}
+#[derive(Accounts)]
+pub struct ReviewFabricTask<'info> {
+    pub reviewer:Signer<'info>,
+    #[account(mut)] pub fabric:Account<'info,ComputeFabric>,
+    #[account(mut,has_one=fabric,has_one=reviewer,seeds=[b"fabric-task",fabric.key().as_ref(),&task.index.to_le_bytes()],bump)]
+    pub task:Account<'info,FabricTask>
+}
+#[derive(Accounts)]
+pub struct ExpireFabric<'info> { #[account(mut)] pub fabric:Account<'info,ComputeFabric> }
+#[error_code]
+pub enum FabricFault {
+    #[msg("Invalid fabric state, terms or actor")] Terms,
+    #[msg("Invalid dependency or bound input")] Dependency
+}
+fn fabric_active(f:&ComputeFabric,state:u8)->Result<()> {
+    require!(f.state==state && Clock::get()?.unix_timestamp<f.deadline,FabricFault::Terms);
+    Ok(())
+}
+fn validate_fabric_deps(index:u16,deps:[u16;2])->Result<()> {
+    let [a,b]=deps;
+    require!((a==u16::MAX && b==u16::MAX) || (a<index && (b==u16::MAX || (a<b && b<index))),FabricFault::Dependency);
+    Ok(())
+}
+fn fabric_plan(previous:&[u8;32],index:u16,deps:[u16;2],artifact:&[u8;32],input:&[u8;32],worker:&Pubkey,reviewer:&Pubkey)->[u8;32] {
+    anchor_lang::solana_program::hash::hashv(&[b"coffer-fabric-plan-v1",previous,&index.to_le_bytes(),&deps[0].to_le_bytes(),&deps[1].to_le_bytes(),artifact,input,worker.as_ref(),reviewer.as_ref()]).to_bytes()
+}
+fn fabric_input(index:u16,input:&[u8;32],parents:&[[u8;32];2])->[u8;32] {
+    anchor_lang::solana_program::hash::hashv(&[b"coffer-fabric-input-v1",&index.to_le_bytes(),input,&parents[0],&parents[1]]).to_bytes()
+}
+#[cfg(test)]
+mod fabric_tests {
+    use super::*;
+    #[test] fn dependency_graph_is_acyclic_and_canonical() {
+        assert!(validate_fabric_deps(0,[u16::MAX;2]).is_ok());
+        assert!(validate_fabric_deps(2,[0,1]).is_ok());
+        assert!(validate_fabric_deps(2,[1,0]).is_err());
+        assert!(validate_fabric_deps(2,[2,u16::MAX]).is_err());
+        assert!(validate_fabric_deps(2,[u16::MAX,0]).is_err());
+        assert!(validate_fabric_deps(2,[0,0]).is_err());
+    }
+    #[test] fn input_and_plan_bind_results_and_roles() {
+        let input=[1;32];let p=[[2;32],[3;32]];
+        assert_ne!(fabric_input(2,&input,&p),fabric_input(2,&input,&[[3;32],[2;32]]));
+        let a=Pubkey::new_from_array([4;32]);let b=Pubkey::new_from_array([5;32]);
+        assert_ne!(fabric_plan(&[0;32],2,[0,1],&[9;32],&input,&a,&b),fabric_plan(&[0;32],2,[0,1],&[9;32],&input,&b,&a));
     }
 }

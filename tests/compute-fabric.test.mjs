@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {dependencies,planStep,boundInput,externalDigest,outputDigest,executeTask,NONE} from '../runtime/compute-fabric.mjs';
+const h=n=>Buffer.alloc(32,n), z=h(0);
+const wasm=Buffer.from('0061736d0100000001070160027f7f017f030201000707010372756e00000a09010700200020016a0b','hex');
+const artifact=createHash('sha256').update(wasm).digest();
+const execute=async(bytes,args)=>{const {instance}=await WebAssembly.instantiate(bytes);return instance.exports.run(...args);};
+test('acyclic canonical dependencies',()=>{assert.deepEqual(dependencies(2,[0,1]),[0,1]);assert.deepEqual(dependencies(0,[]),[NONE,NONE]);for(const d of [[2],[1,0],[0,0],[-1],[0,1,2]])assert.throws(()=>dependencies(2,d));});
+test('plan commits order, roles and inputs',()=>{const p=planStep(z,0,[],artifact,h(1),h(2),h(3));assert.equal(p.toString('hex'),planStep(z,0,[],artifact,h(1),h(2),h(3)).toString('hex'));assert.notDeepEqual(p,planStep(z,0,[],artifact,h(4),h(2),h(3)));assert.throws(()=>planStep(z,0,[],artifact,h(1),h(2),h(2)));});
+test('actual WASM fan-in execution and dependency binding',async()=>{const run=(index,deps,args,parents)=>executeTask({index,deps,artifact,input:externalDigest(args),wasm,args,parents,execute});const a=await run(0,[],[20,1],[]),b=await run(1,[],[10,11],[]);const c=await run(2,[0,1],[],[{index:0,...a},{index:1,...b}]);assert.equal(c.value,42);assert.deepEqual(c.result,outputDigest(42));assert.deepEqual(c.bound,boundInput(2,externalDigest([]),[a.result,b.result]));});
+test('reject changed code, input, parent value and dependency ordering before execution',async()=>{const p={index:0,value:3,result:outputDigest(3)};const job={index:1,deps:[0],artifact,input:externalDigest([4]),wasm,args:[4],parents:[p],execute:()=>{throw Error('must not execute');}};for(const bad of [{wasm:Buffer.from('x')},{args:[5]},{parents:[{...p,value:4}]},{parents:[{...p,index:1}]}])await assert.rejects(executeTask({...job,...bad}),/mismatch/);});
+test('signed output and argument domain',()=>{assert.notDeepEqual(outputDigest(-1),outputDigest(1));assert.throws(()=>outputDigest(2147483648));assert.throws(()=>externalDigest([NaN]));assert.throws(()=>boundInput(0,h(1),[z]));});

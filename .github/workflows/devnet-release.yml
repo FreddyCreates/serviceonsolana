@@ -1,0 +1,84 @@
+name: Solana devnet release
+on:
+  push:
+    branches: [release/devnet-certification]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy new program to devnet using protected environment
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: service-stake-devnet
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: bash scripts/install-devnet-toolchain.sh
+      - run: |
+          npm install --no-audit --no-fund
+          npm run build:wasm
+          npm test
+          npm --prefix client install --no-audit --no-fund
+          bash scripts/resolve-sbf-lock.sh
+          anchor build
+          test -s target/deploy/service_stake.so
+          sha256sum target/deploy/service_stake.so
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: service-stake-build
+          path: |
+            target/deploy/service_stake.so
+            target/idl/service_stake.json
+            Cargo.lock
+          if-no-files-found: error
+  deploy:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: solana-devnet
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: bash scripts/install-devnet-toolchain.sh
+      - name: Deploy and verify
+        env:
+          DEPLOYER_JSON: ${{ secrets.DEVNET_DEPLOYER_JSON }}
+          PROGRAM_JSON: ${{ secrets.DEVNET_PROGRAM_JSON }}
+          RPC: ${{ secrets.DEVNET_RPC_URL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOYER_JSON" && test -n "$PROGRAM_JSON"
+          keys=$(mktemp -d "$RUNNER_TEMP/service-keys.XXXXXX")
+          trap 'rm -rf "$keys" target/deploy/service_stake-keypair.json' EXIT
+          printf '%s' "$DEPLOYER_JSON" > "$keys/deployer.json"
+          printf '%s' "$PROGRAM_JSON" > "$keys/program.json"
+          unset DEPLOYER_JSON PROGRAM_JSON
+          export ANCHOR_WALLET="$keys/deployer.json"
+          export SERVICE_PROGRAM_KEYPAIR="$keys/program.json"
+          export ANCHOR_PROVIDER_URL="${RPC:-https://api.devnet.solana.com}"
+          unset RPC
+          DEVNET_DEPLOY=YES bash scripts/deploy-devnet.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-devnet-public-evidence
+          path: |
+            evidence/verified-devnet.json
+            target/idl/service_stake.json
+          if-no-files-found: error

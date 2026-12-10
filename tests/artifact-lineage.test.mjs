@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {sha256,verifyLineage} from '../runtime/artifact-lineage.mjs';
+const h=n=>Buffer.alloc(32,n),z=h(0),authority=h(1),ns=h(2),key=h(3),a=h(4),b=h(5),manifest=h(6),program='test-program';
+const u=n=>{const b=Buffer.alloc(8);b.writeBigUInt64LE(BigInt(n));return b;};
+const account=(type,fields)=>({owner:program,executable:false,data:[Buffer.concat([sha256('account:'+type).subarray(0,8),...fields]).toString('base64'),'base64']});
+const root=(count=2,head=b)=>account('ArtifactRegistry',[authority,ns,u(count),head]);
+const release=(version,parent,artifact,slot=10,registry=key,m=manifest)=>account('ArtifactRelease',[registry,u(version),parent,artifact,m,u(slot)]);
+const first=release(1,z,a),second=release(2,a,b,11);
+const verify=(patch={})=>verifyLineage({program,registryKey:key.toString('hex'),registry:root(),releases:[first,second],expectedAuthority:authority.toString('hex'),expectedNamespace:ns.toString('hex'),...patch});
+test('complete immutable chain and empty registry',()=>{assert.deepEqual(verify(),{count:'2',head:b.toString('hex'),lastSlot:'11'});assert.equal(verify({registry:root(0,z),releases:[]}).count,'0');});
+test('reject missing, reordered and duplicate releases',()=>{for(const releases of [[first],[second,first],[first,first]])assert.throws(()=>verify({releases}));});
+test('reject wrong parent, registry, empty digest, duplicate digest, backwards slot',()=>{for(const r of [release(2,z,b),release(2,a,b,11,h(7)),release(2,a,z),release(2,a,a),release(2,a,b,9),release(2,a,b,11,key,z)])assert.throws(()=>verify({releases:[first,r]}));});
+test('reject owner, executable, schema and registry identity substitutions',()=>{assert.throws(()=>verify({registry:{...root(),owner:'other'}}));assert.throws(()=>verify({registry:{...root(),executable:true}}));assert.throws(()=>verify({registry:first}));assert.throws(()=>verify({expectedAuthority:h(7).toString('hex')}));assert.throws(()=>verify({expectedNamespace:h(7).toString('hex')}));});
+test('reject head mismatch and truncated account',()=>{assert.throws(()=>verify({registry:root(2,a)}));assert.throws(()=>verify({releases:[first,{...second,data:['AA==','base64']}]}));});

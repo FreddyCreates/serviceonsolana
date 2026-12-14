@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,createHash} from 'node:crypto';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {Grid,manifest,publicId,computeVote,verifyEvidence} from '../fabric/grid.mjs';
+import {server} from '../fabric/http.mjs';
+const keys=Array.from({length:3},()=>generateKeyPairSync('ed25519'));
+const ids=keys.map(k=>publicId(k.publicKey));
+const wasm=Buffer.from('0061736d0100000001070160027f7f017f030201000707010372756e00000a09010700200020016a0b','hex');
+const policy=manifest([{wasm,args:[20,1],deps:[]},{wasm,args:[10,11],deps:[]},{wasm,args:[],deps:[0,1]}],ids);
+test('expiry, restart, forged signatures, quorum and idempotent replay',async()=>{const dir=mkdtempSync(join(tmpdir(),'grid-'));const db=join(dir,'state.db');let now=1000,g=new Grid(db,policy,{leaseMs:20,clock:()=>now});try{const old=await computeVote(g.claim(ids[0]),keys[0].privateKey);now+=21;assert.throws(()=>g.submit(old),/Stale/);g.close();g=new Grid(db,null,{leaseMs:20,clock:()=>now});const a=await computeVote(g.claim(ids[0]),keys[0].privateKey);assert.throws(()=>g.submit({...a,signature:'0'.repeat(128)}),/signature/);g.submit(a);assert.equal(g.status().accepted,0);assert.equal(g.submit(a).duplicate,true);const b=await computeVote(g.claim(ids[1]),keys[1].privateKey);g.submit(b);assert.equal(g.status().accepted,1);assert.equal(g.status().outputs[0].value,21);}finally{g.close();rmSync(dir,{recursive:true,force:true});}});
+test('three separate HTTP worker processes execute actual WASM graph',async()=>{const dir=mkdtempSync(join(tmpdir(),'grid-'));const g=new Grid(join(dir,'state.db'),policy),tokens=Object.fromEntries(ids.map((id,i)=>[id,createHash('sha256').update('test-token-'+i).digest('hex')])),s=server(g,tokens);let children=[];try{s.listen(0,'127.0.0.1');await once(s,'listening');const url='http://127.0.0.1:'+s.address().port;assert.equal((await fetch(url+'/status')).status,401);children=keys.map((k,i)=>{const key=join(dir,'key'+i+'.pem'),cfg=join(dir,'worker'+i+'.json');writeFileSync(key,k.privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600});writeFileSync(cfg,JSON.stringify({url,key,token:'test-token-'+i}),{mode:0o600});return spawn(process.execPath,[new URL('../fabric/http.mjs',import.meta.url).pathname,'worker',cfg],{stdio:'ignore'});});const exits=await Promise.all(children.map(c=>once(c,'exit')));assert.ok(exits.every(([code])=>code===0));assert.equal(g.status().state,'complete');assert.equal(g.status().outputs[2].value,42);assert.equal(g.status().events.length,3);assert.ok(g.evidence().jobs.every(j=>Object.keys(j.votes).length===2));const proof=g.evidence();assert.equal(verifyEvidence(proof).output.value,42);proof.jobs[0].accepted.value=99;assert.throws(()=>verifyEvidence(proof));}finally{children.forEach(c=>c.kill());await new Promise(r=>s.close(r));g.close();rmSync(dir,{recursive:true,force:true});}});

@@ -2,20 +2,20 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash,randomBytes,createPublicKey,verify,sign} from 'node:crypto';
 import {dependencies,externalDigest,boundInput,outputDigest,executeTask} from '../runtime/compute-fabric.mjs';
 import {execute} from '../runtime/portable.mjs';
+import {voteMessage,verifyVote} from './attestation.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const hex=b=>b.toString('hex');
 const bytes=s=>Buffer.from(s,'hex');
 const integer=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
 export const publicId=key=>hex(key.export({format:'der',type:'spki'}).subarray(-32));
-const publicKey=id=>createPublicKey({key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),bytes(id)]),format:'der',type:'spki'});
-const message=v=>Buffer.from(JSON.stringify(['coffer-grid-v1',v.mission,v.index,v.worker,v.lease,v.bound,v.result,v.value]));
-export function manifest(jobs,workers,quorum=2){
+export function manifest(jobs,workers,quorum=2,scope=null){
+ if(scope!==null&&(!/^[a-f0-9]{64}$/.test(scope)||workers?.length!==3||quorum!==2))throw Error('Scoped grid requires exactly 2-of-3 workers');
  if(!Array.isArray(jobs)||jobs.length<1||jobs.length>64||!Array.isArray(workers)||workers.length<3||workers.length>9||new Set(workers).size!==workers.length||!workers.every(w=>/^[a-f0-9]{64}$/.test(w))||!integer(quorum,Math.floor(workers.length/2)+1,workers.length))throw Error('Invalid mission policy');
  return {workers:[...workers].sort(),quorum,jobs:jobs.map((j,index)=>{
   dependencies(index,j.deps);externalDigest(j.args);
   if(j.args.length+j.deps.length>8||!Buffer.isBuffer(j.wasm)||j.wasm.length>262144)throw Error('Invalid workload');
   return {index,deps:[...j.deps],args:[...j.args],wasm:j.wasm.toString('base64'),artifact:hash(j.wasm)};
- })};
+ }),...(scope===null?{}:{scope})};
 }
 export class Grid {
  constructor(path,policy,{leaseMs=30000,clock=Date.now}={}){
@@ -31,13 +31,14 @@ export class Grid {
   for(const j of s.policy.jobs){const t=s.jobs[j.index];if(t.accepted||t.votes[worker]||!j.deps.every(i=>s.jobs[i].accepted))continue;
    if(t.leases[worker]?.until>now)continue;
    const lease=randomBytes(24).toString('hex');t.leases[worker]={lease,until:now+this.leaseMs};
-   return [s,{mission:s.id,...j,lease,parents:j.deps.map(index=>({index,...s.jobs[index].accepted}))}];
+   return [s,{mission:s.id,...j,scope:s.policy.scope??null,lease,parents:j.deps.map(index=>({index,...s.jobs[index].accepted}))}];
   }return [s,null];
  });}
  submit(v){return this.tx(s=>{
   if(v.mission!==s.id||!s.policy.workers.includes(v.worker)||!integer(v.index,0,s.jobs.length-1)||!integer(v.value,-2147483648,2147483647)||!/^[a-f0-9]{128}$/.test(v.signature||''))throw Error('Invalid vote');
-  if(!verify(null,message(v),publicKey(v.worker),bytes(v.signature)))throw Error('Invalid signature');
+  verifyVote(v,s.policy.scope??null);
   const t=s.jobs[v.index],j=s.policy.jobs[v.index],old=t.votes[v.worker];
+  if(s.policy.scope&&v.artifact!==j.artifact)throw Error('Invalid voted artifact');
   if(old){if(old.signature!==v.signature)throw Error('Conflicting replay');return [s,{duplicate:true,state:s.state}];}
   if(s.state!=='active'||t.accepted||t.leases[v.worker]?.lease!==v.lease||t.leases[v.worker].until<=this.clock())throw Error('Stale lease or terminal task');
   if(!j.deps.every(i=>s.jobs[i].accepted)||v.result!==hex(outputDigest(v.value))||v.bound!==hex(boundInput(v.index,externalDigest(j.args),j.deps.map(i=>bytes(s.jobs[i].accepted.result)))))throw Error('Invalid result commitment');
@@ -52,12 +53,13 @@ export class Grid {
 }
 export function verifyEvidence(s){
  if(s.state!=='complete'||s.id!==hash(JSON.stringify(s.policy))||s.jobs.length!==s.policy.jobs.length)throw Error('Incomplete or changed mission');
- const canonical=manifest(s.policy.jobs.map(j=>({...j,wasm:Buffer.from(j.wasm,'base64')})),s.policy.workers,s.policy.quorum);
+ const canonical=manifest(s.policy.jobs.map(j=>({...j,wasm:Buffer.from(j.wasm,'base64')})),s.policy.workers,s.policy.quorum,s.policy.scope??null);
  if(JSON.stringify(canonical)!==JSON.stringify(s.policy))throw Error('Noncanonical policy');
  const accepted=[];
  for(const j of s.policy.jobs){const t=s.jobs[j.index],bound=hex(boundInput(j.index,externalDigest(j.args),j.deps.map(i=>bytes(accepted[i].result))));let count=0;
   for(const [worker,v] of Object.entries(t.votes)){
-   if(!s.policy.workers.includes(worker)||v.worker!==worker||v.mission!==s.id||v.index!==j.index||v.bound!==bound||v.result!==hex(outputDigest(v.value))||!/^[a-f0-9]{128}$/.test(v.signature)||!verify(null,message(v),publicKey(worker),bytes(v.signature)))throw Error('Invalid evidence vote');
+   if(!s.policy.workers.includes(worker)||v.worker!==worker||v.mission!==s.id||v.index!==j.index||v.bound!==bound||v.result!==hex(outputDigest(v.value))||!/^[a-f0-9]{128}$/.test(v.signature)||(s.policy.scope&&v.artifact!==j.artifact))throw Error('Invalid evidence vote');
+   verifyVote(v,s.policy.scope??null);
    if(v.result===t.accepted?.result&&v.value===t.accepted.value)count++;
   }
   if(count<s.policy.quorum)throw Error('Missing quorum evidence');accepted.push(t.accepted);
@@ -67,5 +69,6 @@ export function verifyEvidence(s){
 export async function computeVote(job,key,worker=publicId(createPublicKey(key))){
  const computed=await executeTask({index:job.index,deps:job.deps,artifact:bytes(job.artifact),input:externalDigest(job.args),wasm:Buffer.from(job.wasm,'base64'),args:job.args,parents:job.parents.map(p=>({...p,result:bytes(p.result)})),execute:(w,a)=>execute(w,a,15000)});
  const v={mission:job.mission,index:job.index,worker,lease:job.lease,bound:hex(computed.bound),result:hex(computed.result),value:computed.value};
- return {...v,signature:hex(sign(null,message(v),key))};
+ if(job.scope)v.artifact=job.artifact;
+ return {...v,signature:hex(sign(null,voteMessage(v,job.scope??null),key))};
 }

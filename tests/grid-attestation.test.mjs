@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign,createHash} from 'node:crypto';
+import {gridScope,voteMessage,verifyVote,ed25519Data,checkApprovedJob} from '../fabric/attestation.mjs';
+const h=n=>Buffer.alloc(32,n).toString('hex');
+const {privateKey,publicKey}=generateKeyPairSync('ed25519'),worker=publicKey.export({format:'der',type:'spki'}).subarray(-32).toString('hex');
+const scope=gridScope(h(1),h(2)),value=Buffer.alloc(4);value.writeInt32LE(-42);
+const result=createHash('sha256').update('coffer-fabric-output-v1').update(value).digest('hex');
+const v={mission:h(3),index:7,worker,lease:'ab'.repeat(24),artifact:h(4),bound:h(5),result,value:-42};
+v.signature=sign(null,voteMessage(v,scope),privateKey).toString('hex');
+test('native precompile wire format and real signature',()=>{assert.equal(verifyVote(v,scope),true);const data=ed25519Data(v,scope);assert.equal(data[0],1);assert.deepEqual(Array.from({length:7},(_,i)=>data.readUInt16LE(2+i*2)),[48,65535,16,65535,112,voteMessage(v,scope).length,65535]);assert.equal(data.subarray(16,48).toString('hex'),worker);assert.deepEqual(data.subarray(112),voteMessage(v,scope));});
+test('cross-fabric, cross-program and field substitution rejected',()=>{for(const s of [gridScope(h(1),h(9)),gridScope(h(9),h(2)),null])assert.throws(()=>verifyVote(v,s));for(const patch of [{mission:h(9)},{index:8},{artifact:h(9)},{bound:h(9)},{value:42},{lease:'cd'.repeat(24)},{worker:h(9)},{result:h(9)}])assert.throws(()=>verifyVote({...v,...patch},scope));});
+test('legacy signature compatibility and malformed input',()=>{const legacy={...v};legacy.signature=sign(null,voteMessage(legacy,null),privateKey).toString('hex');assert.equal(verifyVote(legacy,null),true);assert.throws(()=>verifyVote(legacy,scope));for(const patch of [{signature:'0'.repeat(128)},{signature:'ab'},{index:64},{lease:'zz'.repeat(24)}])assert.throws(()=>verifyVote({...v,...patch},scope));});
+test('worker pins approved mission and exact job',()=>{const job={index:0,deps:[],args:[1],wasm:'AA==',artifact:h(4)},policy={workers:[worker],quorum:1,jobs:[job],scope};const mission=createHash('sha256').update(JSON.stringify(policy)).digest('hex');const claim={...job,mission,scope};assert.equal(checkApprovedJob(claim,policy,worker),true);assert.throws(()=>checkApprovedJob({...claim,args:[2]},policy,worker));assert.throws(()=>checkApprovedJob({...claim,mission:h(9)},policy,worker));assert.throws(()=>checkApprovedJob(claim,null,worker));});

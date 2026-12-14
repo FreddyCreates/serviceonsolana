@@ -1,6 +1,21 @@
-# serviceonsolana
+# Services on Solana
 
-Finance a software release, meter its paid API calls, and forecast how much it earns. The first service quotes shipping cartons for an FF&E installation. A caller with 97 units packed eight per carton gets 13 cartons. A human or an agent can pay for the same endpoint.
+**Programmable software, financial services, wallets and compute infrastructure.**
+
+Services on Solana is an independent protocol and runtime for software businesses, developers and intelligent agents. Coffer provides a consumer financial workspace; SENDA provides commercial financial APIs; CYBER_DEX supplies Ethereum liquidity intelligence.
+
+| Product | Scope |
+| --- | --- |
+| Software services | Portable WASM, artifact lineage and receipt-bound execution |
+| Compute fabric | Workloads, distributed compute grid and benchmark tools |
+| Wallets | Persistent identity, recovery and wallet-authorized payments |
+| Markets | Social trading, prediction discovery and path-dependent contracts |
+| Software capital | Experimental underwriting and revenue-share program |
+| Developer APIs | Reusable business and financial calculation services |
+
+[Wallet architecture](docs/wallet-platform.md) · [Runtime](docs/portable-runtime.md) · [Compute fabric](docs/compute-fabric.md) · [Path markets](docs/path-markets.md) · [SENDA](https://github.com/ItsNotAILABS/Senda) · [CYBER_DEX](https://github.com/FreddyCreates/Cyber_Dex).
+
+The original shipping-carton WASM remains a historical receipt-verification fixture, not the platform's product identity. Network execution and financial features require individual certification; source code is not proof of settlement.
 
 ## Architecture
 
@@ -53,7 +68,7 @@ Set ANCHOR_PROVIDER_URL and ANCHOR_WALLET for the target cluster and signer. Eve
 
 A payment prints the nonce and receipt address to the caller before submission so a timeout can be reconciled. Keep that output private. Retrying the HTTP request with the same values recomputes the same pure result. For a new paid invocation use a fresh nonce.
 
-    PROGRAM_ID=... SERVICE_ADDRESS=... SOLANA_RPC=... npm start
+    PROGRAM_ID=... SERVICE_ADDRESS=... SOLANA_RPC=... npm run start:legacy
 
 GET /manifest exposes the release details. POST the JSON from the successful pay command to /calls/cartons. The server checks program ownership, discriminators, service binding, release hash, request commitment and price at finalized commitment. An unavailable RPC returns 503. An unmatched receipt returns 402.
 

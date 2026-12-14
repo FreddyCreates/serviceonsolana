@@ -93,7 +93,7 @@ Use [the devnet release runbook](docs/devnet-release.md) to compile, deploy with
 
 ## Free service workspace
 
-Run `npm run start:storefront` (Node 22), then open the local port 8080. Five free APIs work without a wallet. Discover tools, run them, view request examples, and prepare a downloadable WASM release draft. Optional `PAID_RUNTIME_URL` connects read-only configured service discovery. See [storefront guide](docs/storefront.md). The public storefront is not yet deployed and does not submit payments.
+Run `npm run start:storefront` (Node 22), then open the local port 8080. Eight free APIs work without a wallet. Discover tools, run them, view request examples, and prepare a downloadable WASM release draft. Optional `PAID_RUNTIME_URL` connects read-only configured service discovery. See [storefront guide](docs/storefront.md). The public storefront is not yet deployed and does not submit payments.
 
 ## Persistent wallet SDK
 
@@ -122,3 +122,7 @@ The Dockerfile installs pinned direct dependencies, builds the browser wallet bu
 ## Coffer — Markets in motion
 
 The Vercel entry now opens the mainnet-oriented animated terminal; `/services` preserves the free service catalog, `/social` and `/paths` preserve their workspaces. Real provider session samples, JLP AUM, wallet balance and position cards replace decorative financial data. See [submission and evidence pack](docs/hackathon-submission.md). Financial writes remain gated; no network trade is certified by a UI build.
+
+## Developer finance
+
+[Fee, FX and treasury allocation APIs](docs/finance-api.md) extend the existing free service catalog. Deterministic arithmetic only; no financial execution.

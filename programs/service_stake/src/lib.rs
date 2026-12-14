@@ -50,7 +50,7 @@ pub mod service_stake {
     }
     pub fn append_fabric_task(ctx:Context<AppendFabricTask>, index:u16, deps:[u16;2], input:[u8;32], worker:Pubkey, reviewer:Pubkey) -> Result<()> {
         let f=&mut ctx.accounts.fabric;
-        fabric_active(f,0)?;
+        require!((f.state==0 || f.state==6) && Clock::get()?.unix_timestamp<f.deadline,FabricFault::Terms);
         require!(index==f.count && index<64 && input != [0;32] && worker != Pubkey::default() && reviewer != Pubkey::default() && worker != reviewer,FabricFault::Terms);
         validate_fabric_deps(index,deps)?;
         let release=&ctx.accounts.release;
@@ -64,9 +64,9 @@ pub mod service_stake {
     }
     pub fn seal_fabric(ctx:Context<ManageFabric>, count:u16, plan:[u8;32]) -> Result<()> {
         let f=&mut ctx.accounts.fabric;
-        fabric_active(f,0)?;
+        require!((f.state==0 || f.state==6) && Clock::get()?.unix_timestamp<f.deadline,FabricFault::Terms);
         require!(count>0 && count==f.count && plan==f.plan,FabricFault::Terms);
-        f.state=1; f.sealed_slot=Clock::get()?.slot;
+        f.state=if f.state==6 {7} else {1}; f.sealed_slot=Clock::get()?.slot;
         Ok(())
     }
     pub fn submit_fabric_task(ctx:Context<SubmitFabricTask>, result:[u8;32], bound:[u8;32]) -> Result<()> {
@@ -111,16 +111,86 @@ pub mod service_stake {
     }
     pub fn cancel_fabric(ctx:Context<ManageFabric>) -> Result<()> {
         let f=&mut ctx.accounts.fabric;
-        require!(f.state==0 || f.state==1,FabricFault::Terms);
+        require!(matches!(f.state,0|1|6|7),FabricFault::Terms);
         f.state=3;
         Ok(())
     }
     pub fn expire_fabric(ctx:Context<ExpireFabric>) -> Result<()> {
         let f=&mut ctx.accounts.fabric;
-        require!((f.state==0 || f.state==1) && Clock::get()?.unix_timestamp>=f.deadline,FabricFault::Terms);
+        require!(matches!(f.state,0|1|6|7) && Clock::get()?.unix_timestamp>=f.deadline,FabricFault::Terms);
         f.state=5;
         Ok(())
     }
+
+
+    // Quorum fabrics have their own draft/active states (6/7). Legacy
+    // single-reviewer submit/review instructions cannot accept these tasks.
+    pub fn create_quorum_fabric(ctx:Context<CreateQuorumFabric>, nonce:[u8;32], deadline:i64, mission:[u8;32], workers:[Pubkey;3]) -> Result<()> {
+        let now=Clock::get()?.unix_timestamp;
+        require!(nonce != [0;32] && mission != [0;32] && deadline>now && now.checked_add(604800).map(|t|deadline<=t).unwrap_or(false),GridFault::Policy);
+        require!(workers[0]!=Pubkey::default() && workers[0].to_bytes()<workers[1].to_bytes() && workers[1].to_bytes()<workers[2].to_bytes(),GridFault::Policy);
+        let f=&mut ctx.accounts.fabric;
+        f.authority=ctx.accounts.authority.key(); f.nonce=nonce; f.deadline=deadline;
+        f.count=0; f.accepted=0; f.state=6; f.plan=[0;32]; f.sealed_slot=0;
+        let p=&mut ctx.accounts.policy;
+        p.fabric=f.key(); p.mission=mission; p.workers=workers;
+        Ok(())
+    }
+
+    pub fn record_grid_vote(ctx:Context<RecordGridVote>, worker:Pubkey, lease:[u8;24], value:i32) -> Result<()> {
+        let f=&mut ctx.accounts.fabric;
+        fabric_active(f,7)?;
+        let t=&mut ctx.accounts.task;
+        require!(t.state==0 && t.index<f.count,GridFault::Vote);
+        let policy=&ctx.accounts.policy;
+        let member=policy.workers.iter().position(|w|*w==worker).ok_or(GridFault::Policy)?;
+        let mut outputs=[[0u8;32];2];
+        let dep_count=t.deps.iter().filter(|&&d|d!=u16::MAX).count();
+        require!(ctx.remaining_accounts.len()==dep_count,GridFault::Vote);
+        for (i,info) in ctx.remaining_accounts.iter().enumerate() {
+            let index=t.deps[i];
+            let (expected,_)=Pubkey::find_program_address(&[b"fabric-task",f.key().as_ref(),&index.to_le_bytes()],ctx.program_id);
+            require_keys_eq!(expected,info.key(),GridFault::Vote);
+            require_keys_eq!(*info.owner,*ctx.program_id,GridFault::Vote);
+            let bytes=info.try_borrow_data()?;
+            let parent=FabricTask::try_deserialize(&mut &bytes[..])?;
+            require!(parent.fabric==f.key() && parent.index==index && parent.state==2 && parent.result != [0;32],GridFault::Vote);
+            outputs[i]=parent.result;
+        }
+        let bound=fabric_input(t.index,&t.input,&outputs);
+        let result=grid_output(value);
+        let scope=anchor_lang::solana_program::hash::hashv(&[b"coffer-grid-scope-v2",ctx.program_id.as_ref(),f.key().as_ref()]).to_bytes();
+        let message=grid_message(&scope,&policy.mission,t.index,&worker,&lease,&t.artifact,&bound,&result,value);
+        let sysvar=&ctx.accounts.instructions.to_account_info();
+        use anchor_lang::solana_program::sysvar::instructions::{load_current_index_checked,load_instruction_at_checked};
+        let current=load_current_index_checked(sysvar)? as usize;
+        require!(current>0,GridFault::Signature);
+        let self_ix=load_instruction_at_checked(current,sysvar)?;
+        require_keys_eq!(self_ix.program_id,*ctx.program_id,GridFault::Signature);
+        let previous=load_instruction_at_checked(current-1,sysvar)?;
+        require_keys_eq!(previous.program_id,anchor_lang::solana_program::pubkey!("Ed25519SigVerify111111111111111111111111111"),GridFault::Signature);
+        require!(previous.accounts.is_empty() && grid_ed25519_layout(&previous.data,&worker,&message),GridFault::Signature);
+        let receipt=&mut ctx.accounts.receipt;
+        if receipt.mask==0 {
+            receipt.fabric=f.key(); receipt.index=t.index; receipt.mask=0; receipt.values=[0;3]; receipt.vote_hashes=[[0;32];3]; receipt.slot=0;
+        }
+        require!(receipt.fabric==f.key() && receipt.index==t.index,GridFault::Vote);
+        let (mask,values,outcome)=grid_tally(receipt.mask,receipt.values,member,value)?;
+        receipt.mask=mask; receipt.values=values;
+        receipt.vote_hashes[member]=anchor_lang::solana_program::hash::hash(&previous.data).to_bytes();
+        receipt.slot=Clock::get()?.slot;
+        if let Some(winner)=outcome {
+            t.bound=bound; t.result=grid_output(winner); t.state=2;
+            t.submitted_slot=receipt.slot; t.reviewed_slot=receipt.slot;
+            f.accepted=f.accepted.checked_add(1).ok_or(GridFault::Vote)?;
+            require!(f.accepted<=f.count,GridFault::Vote);
+            if f.accepted==f.count {f.state=2;}
+        } else if mask==7 {
+            t.state=3; t.reviewed_slot=receipt.slot; f.state=4;
+        }
+        Ok(())
+    }
+
 
     // Finite-expiry, fully collateralized path pools. This is not a perpetual futures contract.
     pub fn create_path(ctx:Context<CreatePath>, market_id:[u8;32], spec_hash:[u8;32], mode:u8,
@@ -715,5 +785,89 @@ mod fabric_tests {
         assert_ne!(fabric_input(2,&input,&p),fabric_input(2,&input,&[[3;32],[2;32]]));
         let a=Pubkey::new_from_array([4;32]);let b=Pubkey::new_from_array([5;32]);
         assert_ne!(fabric_plan(&[0;32],2,[0,1],&[9;32],&input,&a,&b),fabric_plan(&[0;32],2,[0,1],&[9;32],&input,&b,&a));
+    }
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct GridPolicy { pub fabric:Pubkey, pub mission:[u8;32], pub workers:[Pubkey;3] }
+#[account]
+#[derive(InitSpace)]
+pub struct GridVoteReceipt { pub fabric:Pubkey, pub index:u16, pub mask:u8, pub values:[i32;3], pub vote_hashes:[[u8;32];3], pub slot:u64 }
+#[derive(Accounts)]
+#[instruction(nonce:[u8;32])]
+pub struct CreateQuorumFabric<'info> {
+    #[account(mut)] pub authority:Signer<'info>,
+    #[account(init,payer=authority,space=8+ComputeFabric::INIT_SPACE,seeds=[b"compute-fabric",authority.key().as_ref(),nonce.as_ref()],bump)]
+    pub fabric:Account<'info,ComputeFabric>,
+    #[account(init,payer=authority,space=8+GridPolicy::INIT_SPACE,seeds=[b"grid-policy",fabric.key().as_ref()],bump)]
+    pub policy:Account<'info,GridPolicy>,
+    pub system_program:Program<'info,System>,
+}
+#[derive(Accounts)]
+pub struct RecordGridVote<'info> {
+    #[account(mut)] pub payer:Signer<'info>,
+    #[account(mut)] pub fabric:Account<'info,ComputeFabric>,
+    #[account(has_one=fabric,seeds=[b"grid-policy",fabric.key().as_ref()],bump)]
+    pub policy:Account<'info,GridPolicy>,
+    #[account(mut,has_one=fabric,seeds=[b"fabric-task",fabric.key().as_ref(),&task.index.to_le_bytes()],bump)]
+    pub task:Account<'info,FabricTask>,
+    #[account(init_if_needed,payer=payer,space=8+GridVoteReceipt::INIT_SPACE,seeds=[b"grid-vote",task.key().as_ref()],bump)]
+    pub receipt:Account<'info,GridVoteReceipt>,
+    /// CHECK: exact sysvar address checked; checked loaders parse its contents.
+    #[account(address=anchor_lang::solana_program::sysvar::instructions::ID)]
+    pub instructions:UncheckedAccount<'info>,
+    pub system_program:Program<'info,System>,
+}
+#[error_code]
+pub enum GridFault {
+    #[msg("Invalid immutable grid policy")] Policy,
+    #[msg("Invalid, duplicate or out-of-order vote")] Vote,
+    #[msg("Missing or noncanonical Ed25519 verification instruction")] Signature,
+}
+fn grid_output(value:i32)->[u8;32] {
+    anchor_lang::solana_program::hash::hashv(&[b"coffer-fabric-output-v1",&value.to_le_bytes()]).to_bytes()
+}
+fn grid_message(scope:&[u8;32],mission:&[u8;32],index:u16,worker:&Pubkey,lease:&[u8;24],artifact:&[u8;32],bound:&[u8;32],result:&[u8;32],value:i32)->Vec<u8> {
+    let mut m=Vec::with_capacity(232);
+    m.extend_from_slice(b"coffer-grid-v2");m.extend_from_slice(scope);m.extend_from_slice(mission);
+    m.extend_from_slice(&index.to_le_bytes());m.extend_from_slice(worker.as_ref());m.extend_from_slice(lease);
+    m.extend_from_slice(artifact);m.extend_from_slice(bound);m.extend_from_slice(result);m.extend_from_slice(&value.to_le_bytes());
+    m
+}
+fn grid_ed25519_layout(data:&[u8],worker:&Pubkey,message:&[u8])->bool {
+    if data.len()!=112+message.len() || data[0]!=1 || data[1]!=0 {return false}
+    let expected=[48u16,u16::MAX,16,u16::MAX,112,message.len() as u16,u16::MAX];
+    for (i,n) in expected.iter().enumerate() {
+        if data[2+2*i..4+2*i]!=n.to_le_bytes() {return false}
+    }
+    &data[16..48]==worker.as_ref() && &data[112..]==message
+}
+fn grid_tally(mask:u8,mut values:[i32;3],member:usize,value:i32)->Result<(u8,[i32;3],Option<i32>)> {
+    require!(member<3 && mask<=7 && (mask&(1u8<<member))==0,GridFault::Vote);
+    let next=mask|(1u8<<member);values[member]=value;
+    let matching=(0..3).filter(|&i|next&(1u8<<i)!=0 && values[i]==value).count();
+    Ok((next,values,if matching>=2 {Some(value)} else {None}))
+}
+#[cfg(test)]
+mod grid_quorum_tests {
+    use super::*;
+    #[test] fn majority_distinct_and_signed_zero() {
+        let (m,v,w)=grid_tally(0,[0;3],0,0).unwrap();assert_eq!(w,None);
+        assert!(grid_tally(m,v,0,0).is_err());
+        let (m,v,w)=grid_tally(m,v,1,-1).unwrap();assert_eq!(w,None);
+        assert_eq!(grid_tally(m,v,2,0).unwrap().2,Some(0));
+        let (m,_,w)=grid_tally(m,v,2,2).unwrap();assert_eq!(m,7);assert_eq!(w,None);
+    }
+    #[test] fn canonical_precompile_layout() {
+        let worker=Pubkey::new_from_array([9;32]);
+        let message=grid_message(&[1;32],&[2;32],3,&worker,&[4;24],&[5;32],&[6;32],&grid_output(-42),-42);
+        let mut data=vec![1,0];
+        for n in [48u16,u16::MAX,16,u16::MAX,112,message.len() as u16,u16::MAX] {data.extend_from_slice(&n.to_le_bytes());}
+        data.extend_from_slice(worker.as_ref());data.extend_from_slice(&[0;64]);data.extend_from_slice(&message);
+        assert!(grid_ed25519_layout(&data,&worker,&message));
+        data[4]=0;assert!(!grid_ed25519_layout(&data,&worker,&message));data[4]=255;
+        assert!(!grid_ed25519_layout(&data,&Pubkey::new_from_array([8;32]),&message));
+        assert!(!grid_ed25519_layout(&data[..16],&worker,&message));
     }
 }

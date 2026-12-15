@@ -1,0 +1,31 @@
+# Coffer Intelligence shared coordinator (review candidate)
+
+Base: FreddyCreates/serviceonsolana PR #10, head `91269ab3520ff9348f9fb9c76e51bcce26843c50`. This is additive. No existing source file is replaced, no dependencies are added and no production infrastructure or blockchain operations are performed.
+
+## Design
+
+A single transactional SQLite WAL database on a coordinator host is exposed through a private worker API. Remote workers never open the SQLite file. Existing tenant-facing v2 routes, admission policies, quotas, SDK, and original single-host CLI remain unchanged. The shared implementation adds a receipt field to job responses. Network workers perform existing core computation and read-only inspection; all tree operations run on the coordinator with the original MissionStore state machine and verifier via a tenant-bound encrypted storage adapter. Existing create/split/policy/complete/cancel semantics are preserved. The coordinator serializes state mutation, validates the current lease and active tenant, and commits the mission changes, queue result, and attempt receipt together. Savepoints roll back invalid or oversized results. The attempt counter increases on each claim; a random worker-bound lease is the actual fencing capability. Expired attempts are recorded and safe operations requeued up to four attempts by default. Duplicate completion with the same lease, worker, state and result digest is acknowledged without another write. The same tenant idempotency key and identical request JSON return the original job/result, including its original generated mission capability. A new idempotency key is a new request, not a replay of the original.
+
+A receipt contains job ID, request SHA-256, ordered fences, worker identifiers, claim/finish timestamps, outcome and result SHA-256 when applicable. It is an execution audit record, not externally signed proof or a blockchain receipt. Mission records, job payloads and results are authenticated-encrypted. Queue metadata, worker identifiers, digests and timing remain visible to database operators. No external side effects may be added to automatic retries without a separate reconciliation/idempotency design.
+
+## Local setup / review only
+
+Requires Node 22.16+ (node:sqlite is experimental in the tested version). On the coordinator, use a fresh private local disk directory and keep a stable 32-byte hex queue secret in your secret manager. Example commands (do not run against production without approval):
+
+```sh
+export COFFER_SHARED_DIR=/private/coffer-shared
+# Set COFFER_SCALE_SECRET via secret manager: 64 lowercase hexadecimal characters.
+node intelligence/shared-cli.mjs tenant example
+# Configure COFFER_WORKER_KEYS as JSON mapping unique worker IDs to distinct 64-character hex secrets.
+node intelligence/shared-cli.mjs serve
+```
+
+Tenant API defaults to loopback port 8792, internal worker API to 8793 (`PORT` and `COFFER_WORKER_PORT` override these). Put the worker API behind a private, authenticated TLS ingress with rate and connection limits. Do not expose it publicly; a trusted worker can read the computation inputs of jobs it claims and return results, so isolate workers and their credentials. The worker API uses a separate bearer credential for each worker and rejects plaintext remote URLs. On each worker host set `COFFER_WORKER_URL` (HTTPS origin, or loopback HTTP in tests), `COFFER_WORKER_ID`, and `COFFER_WORKER_KEY`, then run `node intelligence/shared-cli.mjs worker`. Workers require neither the database nor the queue encryption key. Rotate worker credentials by restarting coordinator instances with updated keys; tenant rotate/revoke commands use the shared directory. The sweeper recovers leases once per second, and claims also recover expired leases. On a stopped coordinator, clients must retry after restart. Keep old single-host mode on its own directory; this is not an in-place data migration. Use an encrypted volume and consistent SQLite backups; never put the database on a network filesystem. Existing v1 and v2 single-host modes are unaffected.
+
+## Verification
+
+Run `node --test intelligence/shared.test.mjs` and `node --test intelligence/scale.test.mjs`. The new suite uses the real canonical computation, tree verification and queue code; no mock SQL or stand-in mission implementation. Two HTTP gateway instances and two independent remote worker processes communicate via loopback TCP. It exercises treasury arithmetic, recursive create/split/policy/complete/status/evidence/verify/cancel, actual WASM execution and generated Ed25519 signatures, tenant isolation, quota, revocation, idempotency, bounded retries, stale and cross-worker fencing, encrypted mission records, and four SIGKILL fault injections (before create commit, after create commit, after network claim, during leaf/parent aggregation). See the bundled TAP logs. The two gateway servers in the integration test are in one process; workers are distinct processes. The signatures demonstrate verification and genuine execution in the test environment, not independent operator trust.
+
+## Boundaries and release gates
+
+The design is multi-host-capable at the network worker layer, not certified across separate physical hosts. It intentionally uses a single coordinator database host rather than PostgreSQL or consensus replication because there was no PostgreSQL server or permission to provision infrastructure. Database/host failover, remote TLS deployment, network partition fault injection, migration from an existing single-host database (including ambiguous historical mutations), backup/restore, worker trust/attestation, retention, and production load/soak testing remain open. Coordinator CPU, synchronous SQLite writes, and wall clock are bottlenecks; avoid clock jumps. Heartbeats can be delayed by CPU/event-loop stalls, resulting in safe retry, not guaranteed execution once. The current operations are computations, read-only RPC, or transactionally fenced state updates; no financial execution. The treasury inputs are caller-supplied scenarios, not live valuations. No RPC calls or blockchain transactions were made in the tests. Full repository build and broader test suite have not been run: checkout/network and dependencies were unavailable. This is a review candidate, not a deployment or HA certification.

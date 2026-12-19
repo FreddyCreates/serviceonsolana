@@ -20,13 +20,14 @@
     "test:arena-runtime": "node --no-require-module --test tests/arena-runtime.test.mjs"
   },
   "dependencies": {
+    "@anchor-lang/core": "^1.0.0",
+    "@pm-amm/sdk": "0.2.0",
+    "@solana/spl-token": "0.4.14",
     "@solana/web3.js": "1.98.4",
     "buffer": "6.0.3",
     "esbuild": "0.25.12",
-    "@solana/spl-token": "0.4.14",
-    "@pm-amm/sdk": "0.2.0",
-    "@anchor-lang/core": "^1.0.0",
-    "lightweight-charts": "4.2.3"
+    "lightweight-charts": "4.2.3",
+    "qrcode": "1.5.4"
   },
   "overrides": {
     "@solana/web3.js": {

@@ -4,6 +4,18 @@
   "outputDirectory": "public",
   "rewrites": [
     {
+      "source": "/m/:market",
+      "destination": "/api/market-portable?mode=page&market=:market"
+    },
+    {
+      "source": "/embed/:market",
+      "destination": "/api/market-portable?mode=embed&market=:market"
+    },
+    {
+      "source": "/market-qr/:market.png",
+      "destination": "/api/market-portable?mode=qr&market=:market"
+    },
+    {
       "source": "/trade",
       "destination": "/coffer.html"
     },
@@ -50,7 +62,7 @@
   ],
   "headers": [
     {
-      "source": "/(.*)",
+      "source": "/((?!embed/).*)",
       "headers": [
         {
           "key": "X-Content-Type-Options",

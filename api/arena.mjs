@@ -1,3 +1,4 @@
+import {readPortableMarket,PUBLIC_CACHE} from '../runtime/predict-portable.mjs';
 import {createRequire} from 'node:module';
 import {Connection,PublicKey,Transaction,ComputeBudgetProgram} from '@solana/web3.js';
 import {getAssociatedTokenAddressSync,createAssociatedTokenAccountIdempotentInstruction} from '@solana/spl-token';
@@ -10,7 +11,13 @@ async function guard(){if(await conn.getGenesisHash()!=='EtWTRABZaYq6iMfeYKouRu1
 function row(x){const m=x.account;return {address:x.publicKey.toBase58(),name:Buffer.from(m.name).toString('utf8').replace(/\0+$/,''),authority:m.authority.toBase58(),endTs:m.endTs.toNumber(),resolved:!!m.resolved,winningSide:Number(m.winningSide||0)};}
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');try{
- const op=req.query.op;await guard();
+ const op=req.query.op;
+ if(req.method==='GET'&&op==='market'){
+  res.setHeader('Access-Control-Allow-Origin','*');
+  const snapshot=await readPortableMarket(req.query.market);
+  res.setHeader('Cache-Control',PUBLIC_CACHE);return res.json(snapshot);
+ }
+ await guard();
  if(req.method==='GET'&&op==='receipt'){
   const sig=req.query.signature;if(typeof sig!=='string'||!/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sig))throw Error('Invalid signature');
   const tx=await conn.getParsedTransaction(sig,{commitment:'finalized',maxSupportedTransactionVersion:0});
@@ -42,5 +49,5 @@ export default async function handler(req,res){
   tx.add(await client.ix.swap({signer:owner,market,direction:b.direction,amountIn:amount(b.amount),minOutput:amount(b.minimum)}));
  }
  return res.json({network:'devnet',program:program.toBase58(),market:market.toBase58(),wallet:owner.toBase58(),transaction:tx.serialize({requireAllSignatures:false,verifySignatures:false}).toString('base64'),lastValidBlockHeight:latest.lastValidBlockHeight});
- }catch(e){return res.status(503).json({error:String(e.message).slice(0,160)});}
+ }catch(e){return res.status([400,404,503].includes(e.status)?e.status:503).json({error:String(e.message).slice(0,160)});}
 }

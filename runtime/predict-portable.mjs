@@ -62,7 +62,7 @@ export function renderPortableMarket(snapshot,{embed=false}={}){
  const closes=new Date(m.endTs*1000).toISOString().replace('T',' ').slice(0,16)+' UTC';
  const state={open:'Open',closed:'Closed · awaiting result',resolved:'Resolved'}[m.state];
  const description='Predict market on Solana devnet. Test tokens only. View the market on Coffer Arena.';
- const image=PUBLIC_ORIGIN+(m.address==='JQZ278vorEvGgpneaGKseJSaQ6THUwxWzWurz1oPK4c' ? '/predict-demo-sol-card.png':'/predict-share-card.png');
+ const image=PUBLIC_ORIGIN+(m.address==='JQZ278vorEvGgpneaGKseJSaQ6THUwxWzWurz1oPK4c' ? '/predict-demo-sol-card.jpg':'/predict-share-card.png');
  const telegram='https://t.me/share/url?'+new URLSearchParams({url:canonical,text:m.name});
  const social='https://twitter.com/intent/tweet?'+new URLSearchParams({url:canonical,text:m.name});
  const action=embed?route:'/arena?market='+encodeURIComponent(m.address);

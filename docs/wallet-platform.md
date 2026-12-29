@@ -13,7 +13,7 @@ Send: SERVICES_CONFIRM_SEND=devnet:RECIPIENT:LAMPORTS node client/wallet.mjs sen
 - Native Solana: local encrypted owner vault and direct SOL send/read code; PARTIAL pending dependency, device, RPC and transaction verification.
 - BYOW: add Wallet Standard connectors for Phantom, MetaMask Solana, Solflare and hardware signing; never export external wallets' keys. Not implemented.
 - Trading: existing service-scoped agent budget contract is distinct from a general trading signer. Add venue adapters with quote verification, owner-authorized budgets, mint/destination allowlists, spend caps, expiry, revocation and receipts. No unrestricted agent signer.
-- Stablecoins: SPL transfers with explicit mint/decimals, ATA validation, simulation and receipts; not implemented.
+- Stablecoins: SPL `TransferChecked` with on-chain mint/decimals verification, ATA validation, optional idempotent destination ATA creation, pre-broadcast simulation, journaling, reconciliation, audit log, and receipts implemented in `wallet/spl-transfer.mjs` (unit + local validator tested; not audited or mainnet-certified).
 - EVM: separate EVM signer and chain ID, nonce reconciliation, hardware/WalletConnect adapters; not implemented.
 - Neo-wallet/neo-bank: account provisioning via contracted licensed bank/payment partner, identity/KYC/KYB, eligibility, beneficial owner, bank account ledger, ACH/wire/SEPA/SPEI capabilities by jurisdiction, signed webhooks and reconciliation; no partner credentials or live accounts yet. A Solana keypair is not a bank account. Bank deposits and crypto holdings have distinct risks and legal protections.
 - Recovery: multiple devices, durable encrypted backup, hardware-backed or threshold signing and audited recovery. Never promise that funds cannot be lost. A lost passphrase plus lost recovery key cannot be recovered. Runtime deletion never intentionally deletes wallet records. Do not reuse a test key in production.
@@ -22,3 +22,6 @@ Release gates: independent security audit, backup/restore drills on separate dev
 
 ## Runtime reattachment
 Record the expected public address in an independent owner-controlled registry before accepting funds. Every runtime restart must call attach(network,id,expectedAddress,passphraseBuffer), or node client/wallet.mjs attach NETWORK ID EXPECTED_ADDRESS. This fails closed if the vault is absent or the address differs. Do not call provision as a fallback. The CLI requires explicit first-time creation consent; the owner-side SDK provision call itself is the explicit creation capability and is not for runtime restart. If storage is lost, restore the original encrypted backup before attaching. The independent registry and cross-device synchronization are not implemented by this local SDK.
+
+## Program deployment & treasury signing
+See `docs/coffer-deploy.md` for the in-process `BPFLoaderUpgradeable` deploy/upgrade/authority/close-buffer signer, owner policy engine, hash-chained append-only audit log, agent-scoped deploy/spend budgets, SPL `TransferChecked`, and secret-free launch receipts. Experimental and unaudited; tested on local `solana-test-validator`.

@@ -3,7 +3,7 @@ import {mkdirSync,lstatSync,readFileSync,openSync,writeFileSync,fsyncSync,closeS
 import {join,resolve,dirname} from 'node:path';
 import {base58} from '../runtime/contract.mjs';
 const schema='services-wallet/v1';
-const scopes=new Set(['mainnet-beta','devnet']);
+const scopes=new Set(['mainnet-beta','devnet','localnet']);
 const idPattern=/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 export function validateIdentity(network,id){if(!scopes.has(network)||typeof id!=='string'||!idPattern.test(id))throw Error('Invalid wallet identity');}
 export function addressFromSeed(seed){

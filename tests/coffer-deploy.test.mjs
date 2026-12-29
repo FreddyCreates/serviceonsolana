@@ -310,3 +310,73 @@ test('coffer deploy HTTP API enforces Bearer auth, health, wallet lookup, and au
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('coffer deploy HTTP API enforces cross-wallet budget isolation, strict base64, and launch-receipts alias', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'coffer-api-sec-'));
+  try {
+    const vault = new WalletVault(join(dir, 'vault'));
+    const wA = vault.provision('devnet', 'wallet-a', Buffer.from('pass-a-12345-test'));
+    const wB = vault.provision('devnet', 'wallet-b', Buffer.from('pass-b-12345-test'));
+    const apiKey = 'test-api-key-0123456789abcdef';
+    const srv = createCofferDeployServer({
+      vault,
+      apiKey,
+      getCredentials: async () => ({ pass: 'pass-a-12345', policy: null }),
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const { port } = srv.address();
+    const base = `http://127.0.0.1:${port}`;
+    const headers = { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' };
+    try {
+      // Create budget on wallet-a
+      const c = await fetch(`${base}/v1/wallets/wallet-a/budgets`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          budgetId: 'bud-iso-01',
+          agentId: 'agent-01',
+          network: 'devnet',
+          allowedActions: ['deploy'],
+          maxTotalLamports: '1000000000',
+          maxPerOpLamports: '500000000',
+          expires: Math.floor(Date.now() / 1000) + 3600,
+        }),
+      });
+      assert.equal(c.status, 201);
+      assert.equal(c.headers.get('x-content-type-options'), 'nosniff');
+
+      // wallet-b cannot read or revoke wallet-a's budget
+      const crossGet = await fetch(`${base}/v1/wallets/wallet-b/budgets/bud-iso-01`, { headers });
+      assert.equal(crossGet.status, 403);
+      const crossRev = await fetch(`${base}/v1/wallets/wallet-b/budgets/bud-iso-01/revoke`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ reason: 'unauthorized' }),
+      });
+      assert.equal(crossRev.status, 403);
+
+      // wallet-a can read its own budget
+      const ownGet = await fetch(`${base}/v1/wallets/wallet-a/budgets/bud-iso-01`, { headers });
+      assert.equal(ownGet.status, 200);
+      assert.equal((await ownGet.json()).wallet, wA.address);
+
+      // Invalid base64 rejected with 400 before touching disk
+      const badB64 = await fetch(`${base}/v1/wallets/wallet-a/estimate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ network: 'devnet', elfBase64: '!!!not-valid-base64!!!' }),
+      });
+      assert.equal(badB64.status, 400);
+
+      // launch-receipts list route returns 200 empty array when no receiptsDir
+      const listRcpts = await fetch(`${base}/v1/wallets/wallet-a/launch-receipts`, { headers });
+      assert.equal(listRcpts.status, 200);
+      assert.deepEqual((await listRcpts.json()).receipts, []);
+      assert.ok(wB.address);
+    } finally {
+      srv.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { timingSafeEqual, createHash } from 'node:crypto';
-import { writeFileSync, unlinkSync, mkdtempSync, rmdirSync } from 'node:fs';
+import { writeFileSync, unlinkSync, mkdtempSync, rmdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { readPrivate, validateIdentity } from './vault.mjs';
@@ -32,6 +32,7 @@ function sendJson(res, status, body) {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
   });
   res.end(payload);
 }
@@ -53,14 +54,20 @@ async function readJsonBody(req) {
   }
 }
 
+const STRICT_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
 async function withTempElf(elfBase64, fn) {
-  if (typeof elfBase64 !== 'string' || !elfBase64.length) {
+  if (typeof elfBase64 !== 'string' || !elfBase64.trim().length) {
     throw Object.assign(new Error('elfBase64 is required'), { statusCode: 400 });
+  }
+  const cleaned = elfBase64.trim().replace(/\s+/g, '');
+  if (cleaned.length % 4 !== 0 || !STRICT_BASE64_RE.test(cleaned)) {
+    throw Object.assign(new Error('elfBase64 is not valid base64'), { statusCode: 400 });
   }
   const dir = mkdtempSync(join(tmpdir(), 'coffer-elf-'));
   const filePath = join(dir, 'program.so');
   try {
-    const buf = Buffer.from(elfBase64, 'base64');
+    const buf = Buffer.from(cleaned, 'base64');
     writeFileSync(filePath, buf, { mode: 0o600 });
     return await fn(filePath);
   } finally {
@@ -133,7 +140,16 @@ export function createCofferDeployHandler({
         return sendJson(res, 200, result);
       }
 
-      const rcptMatch = sub.match(/^receipts\/([a-zA-Z0-9_-]{8,64})$/);
+      if (method === 'GET' && sub === 'launch-receipts') {
+        if (!receiptsDir) return sendJson(res, 200, { walletId, receipts: [] });
+        const prefix = `${walletId}--`;
+        let files = [];
+        try { files = readdirSync(receiptsDir).filter((f) => f.startsWith(prefix) && f.endsWith('.json')); } catch {}
+        const receipts = files.slice(0, 50).map((f) => readPrivate(join(receiptsDir, f)));
+        return sendJson(res, 200, { walletId, receipts });
+      }
+
+      const rcptMatch = sub.match(/^(?:receipts|launch-receipts)\/([a-zA-Z0-9_-]{8,64})$/);
       if (method === 'GET' && rcptMatch) {
         if (!receiptsDir) return sendJson(res, 404, { error: 'Receipts storage not configured' });
         const operationId = validateOperationId(rcptMatch[1]);
@@ -150,11 +166,21 @@ export function createCofferDeployHandler({
       }
       const budGet = sub.match(/^budgets\/([a-zA-Z0-9][a-zA-Z0-9_-]{2,63})$/);
       if (method === 'GET' && budGet) {
-        return sendJson(res, 200, getBudget(vault.root, budGet[1]));
+        const budget = getBudget(vault.root, budGet[1]);
+        const rec = vault.get(budget.network, walletId);
+        if (budget.wallet !== rec.address) {
+          throw Object.assign(new Error('Budget does not belong to this wallet'), { statusCode: 403 });
+        }
+        return sendJson(res, 200, budget);
       }
       const budRev = sub.match(/^budgets\/([a-zA-Z0-9][a-zA-Z0-9_-]{2,63})\/revoke$/);
       if (method === 'POST' && budRev) {
         const body = await readJsonBody(req);
+        const budget = getBudget(vault.root, budRev[1]);
+        const rec = vault.get(budget.network, walletId);
+        if (budget.wallet !== rec.address) {
+          throw Object.assign(new Error('Budget does not belong to this wallet'), { statusCode: 403 });
+        }
         return sendJson(res, 200, revokeBudget(vault.root, budRev[1], body.reason || 'api-revoked'));
       }
 
@@ -171,7 +197,13 @@ export function createCofferDeployHandler({
             rpc,
           })
         );
-        return sendJson(res, 200, resEst);
+        const { soPath: _omitTempPath, ...publicEst } = resEst;
+        return sendJson(res, 200, {
+          ...publicEst,
+          chunkSize: 900,
+          maxChunksPerStep: publicEst.chunkCount,
+          requiresChunkedJob: false,
+        });
       }
 
       function requestEnv(body) {
@@ -314,7 +346,7 @@ export function createCofferDeployHandler({
 
       return sendJson(res, 404, { error: 'Unknown route' });
     } catch (err) {
-      const code = err.statusCode || (/denied|refused|confirmation required/i.test(String(err.message)) ? 403 : 400);
+      const code = err.statusCode || (err.code === 'ENOENT' ? 404 : (/denied|refused|confirmation required|does not belong/i.test(String(err.message)) ? 403 : 400));
       return sendJson(res, code, { error: String(err.message || 'Operation failed').slice(0, 240) });
     }
   };

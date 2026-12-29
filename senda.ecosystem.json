@@ -1,0 +1,366 @@
+{
+  "schema": "senda.ecosystem.v1",
+  "updated": "2026-12-29",
+  "network": "solana-mainnet-beta",
+  "summary": "Shared source of truth for the Senda repositories: where each repo lives, what it does, the public Senda domains, shared Solana mainnet addresses, agent and API endpoints, shared environment variable names, and how the repos connect.",
+  "domains": [
+    {
+      "url": "https://senda.pocketnova.app",
+      "role": "Live Senda app (primary domain)",
+      "checked": "2026-12-29",
+      "observed": "HTTP 200. Serves the Senda app, titled \"Senda\" (\"Senda is the Solana money desk. Swap, send USDC, and read the dollar in pesos and reais. The wallet signs.\"). Served through Cloudflare and Vercel. GET /api/mcp and GET /api/agent returned the app HTML, not the MCP JSON."
+    },
+    {
+      "url": "https://senda-ai.xyz",
+      "role": "Live Senda app, SENDA AI branding",
+      "checked": "2026-12-29",
+      "observed": "HTTP 200. Serves the same Senda app with the title \"SENDA AI — Autonomous Trading Intelligence\" and canonical URL https://senda-ai.xyz/. www.senda-ai.xyz redirects here."
+    },
+    {
+      "url": "https://senda-ai.trade",
+      "role": "Live Senda app, SENDA Terminal branding",
+      "checked": "2026-12-29",
+      "observed": "HTTP 302 to https://senda-ai.trade/invest, which returns 200 and serves the same Senda app with the title \"SENDA Terminal — Live Trading Desk\". www.senda-ai.trade redirects to the apex domain."
+    },
+    {
+      "url": "https://senda-next.vercel.app",
+      "role": "New Senda build with the Senda Agents interface, on Vercel",
+      "checked": "2026-12-29",
+      "observed": "HTTP 200, titled \"Senda\". /agents returns 200. /llms.txt returns 200 and names the agent API POST /api/agent and the MCP endpoint POST /api/mcp. GET /api/mcp returns the MCP door as JSON, and /.well-known/agent.json returns 200."
+    }
+  ],
+  "relatedSites": [
+    {
+      "url": "https://senda-next.vercel.app/agents",
+      "role": "Senda Agents interface on the new Vercel build"
+    },
+    {
+      "url": "https://sendapay.pocketnova.app",
+      "role": "Sendapay stablecoin payment processing (HTTP 200 on 2026-12-29)"
+    },
+    {
+      "url": "https://paper-arena.senda-ai.trade",
+      "role": "Paper Arena, the live-book paper trading arena by @Senda_AI (HTTP 200 on 2026-12-29)"
+    },
+    {
+      "url": "https://freddycreates.github.io/senda-agent-payments/",
+      "role": "Senda Agent Payments launch page from FreddyCreates/senda-agent-payments (HTTP 200 on 2026-12-29)"
+    },
+    {
+      "url": "https://senda-api.whop.site/api/v1",
+      "role": "Senda API discovery manifest; MCP at https://senda-api.whop.site/mcp (both HTTP 200 on 2026-12-29)"
+    }
+  ],
+  "social": [
+    {
+      "handle": "@senda_ai",
+      "url": "https://x.com/senda_ai",
+      "role": "Senda on X"
+    },
+    {
+      "handle": "@ItsnotAILabs",
+      "url": "https://x.com/ItsnotAILabs",
+      "role": "ItsNotAI Labs on X"
+    }
+  ],
+  "repositories": [
+    {
+      "name": "ItsNotAILABS/Senda",
+      "url": "https://github.com/ItsNotAILABS/Senda",
+      "visibility": "private",
+      "defaultBranch": "main",
+      "role": "Main Senda app: trading desk, payments, wallets, and the Senda Agents chat. Live at senda.pocketnova.app, senda-ai.xyz, and senda-ai.trade; new build at senda-next.vercel.app."
+    },
+    {
+      "name": "ItsNotAILABS/senda-agent-kit",
+      "url": "https://github.com/ItsNotAILABS/senda-agent-kit",
+      "visibility": "private",
+      "defaultBranch": "main",
+      "role": "Senda Agent Kit: always-on agent runtime, senda_policy program, TypeScript SDK, @senda/kit-client, worker /v1 API, cards, and MCP tools. Also the base for a standalone trading app."
+    },
+    {
+      "name": "ItsNotAILABS/senda-agent-payments",
+      "url": "https://github.com/ItsNotAILABS/senda-agent-payments",
+      "visibility": "private",
+      "defaultBranch": "main",
+      "role": "Agent payments source: agent treasury program, x402 payment gateway, service catalog, API expansion, and launch pages."
+    },
+    {
+      "name": "ItsNotAILABS/senda-wallet",
+      "url": "https://github.com/ItsNotAILABS/senda-wallet",
+      "visibility": "private",
+      "defaultBranch": "main",
+      "role": "Standalone Senda Wallet: message admission in Python and Go, and two-node payment confirmation on mainnet-beta."
+    },
+    {
+      "name": "ItsNotAILABS/senda-launchpad",
+      "url": "https://github.com/ItsNotAILABS/senda-launchpad",
+      "visibility": "public",
+      "defaultBranch": "main",
+      "role": "Senda launchpad: drafts Solana mainnet mint terms and verifies launch receipts. The owner wallet signs."
+    },
+    {
+      "name": "FreddyCreates/senda-v2",
+      "url": "https://github.com/FreddyCreates/senda-v2",
+      "visibility": "private",
+      "defaultBranch": "main",
+      "role": "Private Senda V2 development source and test baseline. The default branch holds only a README; the V2 source is on its working branches."
+    },
+    {
+      "name": "FreddyCreates/senda-agent-payments",
+      "url": "https://github.com/FreddyCreates/senda-agent-payments",
+      "visibility": "public",
+      "defaultBranch": "main",
+      "role": "Public Senda Agent Payments launch page, published on GitHub Pages."
+    },
+    {
+      "name": "FreddyCreates/Senda-AgentKit",
+      "url": "https://github.com/FreddyCreates/Senda-AgentKit",
+      "visibility": "public",
+      "defaultBranch": "main",
+      "role": "Earlier public Senda AgentKit placeholder. The active kit is ItsNotAILABS/senda-agent-kit."
+    },
+    {
+      "name": "FreddyCreates/aifx-senda-api",
+      "url": "https://github.com/FreddyCreates/aifx-senda-api",
+      "visibility": "private",
+      "defaultBranch": "main",
+      "role": "AIFX advisory API for Senda: read-only quotes, risk math, PreStocks book, agent governance, prediction odds, and radar signals."
+    },
+    {
+      "name": "FreddyCreates/sendapay",
+      "url": "https://github.com/FreddyCreates/sendapay",
+      "visibility": "public",
+      "defaultBranch": "main",
+      "role": "Sendapay repository. It holds only a README; Sendapay runs at sendapay.pocketnova.app."
+    },
+    {
+      "name": "FreddyCreates/Senda-Liquify-",
+      "url": "https://github.com/FreddyCreates/Senda-Liquify-",
+      "visibility": "public",
+      "defaultBranch": "main",
+      "role": "Earlier public copy of the Senda desk with Liquify, last updated November 3, 2026."
+    },
+    {
+      "name": "ItsNotAILABS/ferry-qa",
+      "url": "https://github.com/ItsNotAILABS/ferry-qa",
+      "visibility": "private",
+      "defaultBranch": "main",
+      "role": "QA records for Ferry by Senda: bug report, screenshots, and evidence."
+    },
+    {
+      "name": "FreddyCreates/coffer",
+      "url": "https://github.com/FreddyCreates/coffer",
+      "visibility": "public",
+      "defaultBranch": "main",
+      "role": "Coffer: wallets, vaults, and payments API, live at coffer.pocketnova.app."
+    },
+    {
+      "name": "FreddyCreates/coffer-v2",
+      "url": "https://github.com/FreddyCreates/coffer-v2",
+      "visibility": "private",
+      "defaultBranch": "main",
+      "role": "Private Coffer V2 source: wallet and vault security, and exchange integration."
+    },
+    {
+      "name": "FreddyCreates/serviceonsolana",
+      "url": "https://github.com/FreddyCreates/serviceonsolana",
+      "visibility": "public",
+      "defaultBranch": "main",
+      "role": "Services on Solana runtime, including Coffer wallet and deploy-signer work."
+    }
+  ],
+  "addresses": {
+    "cluster": "solana-mainnet-beta",
+    "usdcMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "sendaPrograms": [
+      {
+        "name": "Senda treasury program",
+        "id": "DeJVhSszpHrwHonu78hnYxrQxcr6ZEuYgwZmzYQYXpwy",
+        "source": "ItsNotAILABS/Senda src/lib/treasury-ix.ts TREASURY_PROGRAM_ID",
+        "mainnetAccountOn20261229": "not found"
+      },
+      {
+        "name": "Anchor fund program",
+        "id": "FdcRjiN8GJmibutLtubvDf8hXavsYpBe7ZAHEyV5VjLJ",
+        "source": "ItsNotAILABS/Senda src/lib/treasury-ix.ts ANCHOR_FUND_PROGRAM_ID",
+        "mainnetAccountOn20261229": "not found"
+      },
+      {
+        "name": "Seahorse note program",
+        "id": "Ffn59migb5ED6szzphrgkrcdX1f8418ujB5JFcpJR2bk",
+        "source": "ItsNotAILABS/Senda src/lib/treasury-ix.ts SEAHORSE_NOTE_PROGRAM_ID",
+        "mainnetAccountOn20261229": "not found"
+      }
+    ],
+    "undeployedPrograms": [
+      {
+        "name": "senda_policy (Agent Kit)",
+        "id": "3EyteHNqZmL78wtUdPExgz2D4CyCSvhx8BNqTpyyvy1K",
+        "note": "Program ID in source. Not deployed to mainnet-beta; deployment waits for owner approval of the SOL cost."
+      },
+      {
+        "name": "agent treasury (Agent Payments)",
+        "id": "2LqDoCLSKi3npZVsNS1rqu3pQr3zFBtH9oNKLLW59jcB",
+        "note": "Program ID in source. Release status is source-only and tested on a local validator; not deployed to mainnet-beta."
+      }
+    ]
+  },
+  "endpoints": {
+    "sendaAgentApi": {
+      "method": "POST",
+      "url": "https://senda-next.vercel.app/api/agent",
+      "auth": "Authorization: Bearer <harness token>",
+      "note": "Agents queue actions; the person signs in Senda. Documented in https://senda-next.vercel.app/llms.txt."
+    },
+    "sendaMcp": {
+      "method": "POST",
+      "url": "https://senda-next.vercel.app/api/mcp",
+      "protocol": "MCP 2025-03-26",
+      "auth": "Authorization: Bearer <harness token>"
+    },
+    "sendaServiceApi": {
+      "method": "GET",
+      "url": "https://senda-next.vercel.app/api/v1",
+      "note": "Senda service catalog (src/routes/api/v1)."
+    },
+    "sendaAgentDiscovery": {
+      "method": "GET",
+      "url": "https://senda-next.vercel.app/.well-known/agent.json"
+    },
+    "kitWorkerApi": {
+      "base": "SENDA_KIT_URL (default http://127.0.0.1:8787)",
+      "paths": [
+        "/v1/chat",
+        "/v1/chart",
+        "/v1/research",
+        "/v1/price",
+        "/v1/capabilities",
+        "/v1/alerts",
+        "/v1/receipts",
+        "/v1/agents",
+        "/v1/memory",
+        "/v1/policies",
+        "/v1/cards/authorize",
+        "/v1/tools/{name}"
+      ],
+      "auth": "Authorization: Bearer <SENDA_KIT_API_TOKEN> when set",
+      "transport": "stdio MCP server @senda/mcp-tools (senda-agent-kit-mcp)"
+    },
+    "agentPayments": {
+      "gateway": "gateway/x402-gateway.mjs (x402 quotes to treasury payment instructions)",
+      "apiExpansion": "senda-api-expansion/server.mjs, 16 /api/v1 endpoints, built and tested locally, not deployed"
+    },
+    "aifxApi": {
+      "base": "Railway deployment of FreddyCreates/aifx-senda-api",
+      "paths": [
+        "/health",
+        "/docs",
+        "/openapi.json",
+        "/v1/..."
+      ],
+      "auth": "X-API-Key"
+    },
+    "launchpad": {
+      "base": "http://127.0.0.1:8090",
+      "paths": [
+        "GET /health",
+        "POST /draft",
+        "POST /receipt"
+      ]
+    },
+    "sendaApiWhop": {
+      "base": "https://senda-api.whop.site/api/v1",
+      "mcp": "https://senda-api.whop.site/mcp"
+    }
+  },
+  "environment": {
+    "SENDA_SOLANA_RPC_URL": {
+      "default": "https://api.mainnet-beta.solana.com",
+      "purpose": "Solana mainnet-beta RPC endpoint shared by every Senda repo."
+    },
+    "SENDA_KIT_URL": {
+      "default": "http://127.0.0.1:8787",
+      "purpose": "Base URL of the Agent Kit worker /v1 API."
+    },
+    "SENDA_KIT_API_TOKEN": {
+      "default": "",
+      "purpose": "Bearer token for the Agent Kit worker /v1 API, when the worker requires one.",
+      "secret": true
+    },
+    "SENDA_APP_URL": {
+      "default": "https://senda.pocketnova.app",
+      "purpose": "Primary Senda app origin."
+    },
+    "SENDA_AI_URL": {
+      "default": "https://senda-ai.xyz",
+      "purpose": "Senda app on senda-ai.xyz."
+    },
+    "SENDA_TRADE_URL": {
+      "default": "https://senda-ai.trade",
+      "purpose": "Senda app on senda-ai.trade."
+    },
+    "SENDA_AGENTS_URL": {
+      "default": "https://senda-next.vercel.app/agents",
+      "purpose": "Senda Agents interface on the new Vercel build."
+    }
+  },
+  "connections": [
+    "The Senda app (ItsNotAILABS/Senda) calls the Agent Kit through @senda/kit-client and the worker /v1 API at SENDA_KIT_URL. See senda-agent-kit docs/INTEGRATION.md and examples/04-senda-app-client.ts.",
+    "The Agent Kit checks agent actions against the senda_policy program, which keeps funds in the user's own wallet.",
+    "Agent payments (ItsNotAILABS/senda-agent-payments) turns x402 payment quotes into instructions for the agent treasury program, which enforces owner spending policy.",
+    "The Agent Kit payments capability builds x402 exact requirements and budgeted agent payments that follow the same policy limits.",
+    "Senda Wallet admits wallet messages and confirms payments; the Senda desk calls it, and the launchpad drafts are reviewed by it.",
+    "The AIFX API gives Senda read-only advisory quotes, risk math, and agent governance.",
+    "Senda V2 is the development line of the Senda app.",
+    "Every repo reads Solana through SENDA_SOLANA_RPC_URL on mainnet-beta.",
+    "The Agent Desk (Senda Agent Kit) is the agent trading terminal; Senda main is the full app for everything beyond trading. Both run on the shared Agent Kit engine.",
+    "Ferry provides cross-chain routing for Senda apps and agents; its QA records are in ItsNotAILABS/ferry-qa.",
+    "Coffer provides wallets, vaults, and payments, and a Coffer integration into the Agent Desk is planned."
+  ],
+  "products": [
+    {
+      "name": "Senda main app",
+      "urls": [
+        "https://senda.pocketnova.app",
+        "https://senda-ai.xyz",
+        "https://senda-ai.trade"
+      ],
+      "preview": "https://senda-next.vercel.app",
+      "repository": "ItsNotAILABS/Senda",
+      "role": "The full Senda app: send, pay, checkout, cards, vaults, bridge, portfolio, trading, and the Agents tab."
+    },
+    {
+      "name": "Senda V2",
+      "preview": "https://senda-v2.vercel.app",
+      "repository": "FreddyCreates/senda-v2",
+      "role": "Next version of the Senda app. Preview built from the consolidated release branch (PR #3, open, not merged)."
+    },
+    {
+      "name": "Senda Agent Kit and Agent Desk",
+      "url": "https://senda-agent-desk.vercel.app",
+      "repository": "ItsNotAILABS/senda-agent-kit",
+      "role": "The Agent Kit is the engine behind Senda's agents. The Agent Desk is the agent trading terminal: markets, charts, research, alerts, trade and swap, and day-trading tools. Planned to become the face of Senda's agent chat."
+    },
+    {
+      "name": "Ferry by Senda",
+      "url": "https://ferry.senda-ai.xyz",
+      "qaRepository": "ItsNotAILABS/ferry-qa",
+      "role": "Cross-chain routing for apps and agents."
+    },
+    {
+      "name": "Coffer",
+      "url": "https://coffer.pocketnova.app",
+      "repositories": [
+        "FreddyCreates/coffer",
+        "FreddyCreates/coffer-v2",
+        "FreddyCreates/serviceonsolana"
+      ],
+      "role": "Wallets, vaults, and payments API, with a program launch engine in review. A Coffer integration into the Agent Desk is planned."
+    }
+  ],
+  "rules": {
+    "noApiKeysRequired": "Senda features work without API keys, as the live Senda sites do. API keys are optional production upgrades and must never be required for a feature to work.",
+    "mainnetOnly": "Senda targets Solana mainnet-beta. Devnet code lives in the /devnet lab. Mainnet program deploys need the owner's approval of the SOL cost."
+  }
+}
